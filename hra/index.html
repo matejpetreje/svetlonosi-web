@@ -1,57 +1,17 @@
 <!doctype html>
-<html lang="cs">
-<head>
-  <link rel="icon" type="image/png" sizes="512x512" href="/assets/favicon.png">
-  <link rel="shortcut icon" href="/favicon.ico">
-  <link rel="apple-touch-icon" href="/assets/favicon.png">
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>717 Runner — prototyp</title>
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
-  <main class="game-shell">
-    <section class="hud">
-      <div>
-        <span class="eyebrow">717 RUNNER — PROTOTYP</span>
-        <strong id="characterName">Rokar</strong>
-      </div>
-
-      <div class="hud-right">
-        <div>SKÓRE <strong id="score">00000</strong></div>
-        <div>REKORD <strong id="best">00000</strong></div>
-      </div>
-    </section>
-
-    <div class="stage-wrap">
-      <canvas id="game" width="1280" height="720" aria-label="717 Runner"></canvas>
-
-      <div class="start-panel" id="startPanel">
-        <h1>717 Runner</h1>
-        <p>
-          Běž. Přeskoč kládu na cestě. Podlez nízkou větev.
-          Po dosažení milníků se vystřídají členové 717.
-        </p>
-        <button id="startButton">SPUSTIT HRU</button>
-        <div class="controls-help">
-          <span><kbd>SPACE</kbd> / <kbd>↑</kbd> skok</span>
-          <span><kbd>↓</kbd> slide</span>
-        </div>
-      </div>
-
-      <div class="game-over" id="gameOverPanel" hidden>
-        <span id="resultLabel">KONEC BĚHU</span>
-        <strong id="finalScore">0</strong>
-        <button id="restartButton">ZNOVU</button>
-      </div>
-    </div>
-
-    <section class="mobile-controls">
-      <button id="jumpButton">SKOK</button>
-      <button id="slideButton">SLIDE</button>
-    </section>
-  </main>
-
-  <script src="game.js"></script>
-</body>
-</html>
+<html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#101c1b"><meta name="description" content="Světlonoši: Za mlhou. Příběhové dobrodružství ze Světa 717."><title>Světlonoši · Hra 717</title><link rel="stylesheet" href="style.css"></head><body>
+<main id="stage" class="campaignCompact"><canvas id="game" tabindex="0" aria-label="Herní svět. Pohyb WASD, E interakce, mezerník schopnost, 1 až 4 postavy."></canvas>
+<header id="hud"><div class="chapter"><span id="chapterNo">SVĚT 717</span><h1 id="chapterName">Za mlhou</h1></div><div class="tools"><button id="sound" aria-label="Vypnout zvuk">Zvuk: zapnutý</button><button id="journalBtn">Deník <kbd>J</kbd></button><button id="menuBtn" aria-label="Otevřít menu">Menu <kbd>Esc</kbd></button></div></header>
+<div id="quest"><span class="tiny">AKTUÁLNÍ CÍL</span><p id="objective"></p><small id="health"></small></div>
+<canvas id="minimap" width="160" height="112" aria-label="Minimapa terénu. Bílý bod označuje družinu."></canvas><div id="locationNotice" hidden></div><div id="toast" role="status" hidden></div><div id="prompt" hidden></div>
+<footer><div id="party"></div><div class="controls"><span><kbd>WASD</kbd> pohyb</span><span><kbd>E</kbd> prozkoumat</span><span><kbd>Q</kbd> nápověda</span><span><kbd>Mezerník</kbd> <b id="abilityLabel">schopnost</b></span></div></footer>
+<section id="dialogue" hidden aria-live="polite"><div id="portrait"></div><div class="dialogueCopy"><span id="speaker"></span><p id="line"></p><div id="choices"></div><button id="nextLine">Pokračovat <kbd>E</kbd></button></div></section>
+<section id="battle" hidden aria-label="Tahový souboj s obřím opeřencem"><div class="battleTop"><span class="tiny">SVĚTLONOŠI · LESNÍ STŘET</span><span id="battleRound"></span><div class="enemyStatus"><strong>Obří opeřenec</strong><progress id="battleEnemyHp" max="420" value="420" aria-label="Zdraví opeřence"></progress><small id="battleEnemyText"></small></div></div><canvas id="battleCanvas" width="960" height="460" aria-label="Družina stojí proti obřímu opeřenci."></canvas><div class="battleBottom"><p id="battleLog" role="status" aria-live="polite"></p><p id="battlePrompt"></p><div id="battleParty"></div><div class="battleActions"><button id="battleAction">Vystřelit šíp</button><button id="battleCancel" hidden>Změnit akci</button><small id="battleInfo"></small></div></div></section>
+<section id="ladder" class="panelOverlay" hidden aria-label="Výstup po pěti špriclích"><div class="ladderPanel"><span class="tiny">TÁBOR HOOPERŮ · VÝSTUP</span><h2>Drž se žebříku</h2><p>Na každé špricli tref střelkou žlutý úsek. Pět zásahů za sebou tě dostane nahoru. Chyba znamená začít znovu.</p><div id="ladderCount"></div><canvas id="ladderCanvas" width="420" height="550" aria-label="Pět špriclí. Aktivní střelka jezdí tam a zpět přes žlutý úsek."></canvas><p id="ladderStatus" role="status" aria-live="polite"></p><button id="ladderHit">Trefit špricli <kbd>E / mezerník</kbd></button></div></section>
+<section id="forgeGame" class="panelOverlay" hidden aria-label="Kování tří hřebíků"><div class="forgePanel"><span class="tiny">RENDEL · U KOVÁŘE</span><h2>Tři poctivé hřebíky</h2><p>Po odlití polotovaru jej řadou správných úderů vykovej. Zapamatuj si pořadí rozsvícených míst a zopakuj ho klávesami A, S, D nebo tlačítky pod kovadlinou.</p><div id="forgeCount"></div><canvas id="forgeCanvas" width="700" height="390" aria-label="Tři části polotovaru na kovadlině: špička A, dřík S, hlavička D."></canvas><p id="forgeStatus" role="status" aria-live="polite"></p><div class="forgeZones"><button id="forgeZone0">Špička <kbd>A</kbd></button><button id="forgeZone1">Dřík <kbd>S</kbd></button><button id="forgeZone2">Hlavička <kbd>D</kbd></button></div><button id="forgeHit" class="subtle">Zopakovat poslední místo <kbd>E</kbd></button></div></section>
+<section id="journal" class="panelOverlay" hidden><div class="panel"><span class="tiny">KRONIKA DRUŽINY</span><h2>Cesta cizím světem</h2><div id="journalContent"></div><button id="closeJournal">Zpět do lesa</button></div></section>
+<section id="menu" class="panelOverlay" hidden><div class="panel"><span class="tiny">SVĚTLONOŠI · DRUHÁ KAPITOLA</span><h2>Za mlhou</h2><p>Čtyři schopnosti. Cizí svět. Jediná cesta dál.</p><button id="resume">Pokračovat</button><button id="saveBtn">Uložit postup</button><button id="helpBtn">Ovládání a schopnosti</button><div id="help" hidden><p>WASD nebo šipky: pohyb. 1 Rokar, 2 Rendel, 3 Ernst, 4 Kartář. E: interakce a další dialog. Mezerník: schopnost. Shift: běh. J: deník. Q: krátká směrová nápověda. H: léčivý lektvar. Esc: menu. Na dotykové obrazovce použij spodní tlačítka.</p><p>Rokar střílí směrem pohledu a čte stopy. Rendel odklízí kmeny a udeří zblízka. Ernst osvětluje noc a odhání hmyz. Kartář mezerníkem vyšle kartu ukazující Cestu.</p><p>V tahovém souboji zvol postavu a její akci. Ernst po volbě léčení potřebuje ještě vybrat cíl. Postup se ukládá po scénách i mezi tahy. Při ztrátě všech pěti životů se vrátíš k začátku aktuální mapy. Během dialogu a menu je hra pozastavená.</p></div><button id="restartBtn" class="subtle">Nová výprava</button><button id="mainMenuBtn" class="subtle">Hlavní menu</button><button id="cancelRestart" hidden>Nechat rozehranou hru</button></div></section>
+<section id="title" class="panelOverlay" aria-label="Hlavní menu Světlonoši 717"><div class="titleBox"><span class="tiny">SVĚT 717</span><div class="titleRule"></div><h2>Světlonoši</h2><h3>Hra 717</h3><p>Čtyři hrdinové. Jediná cesta ven.</p><a id="playCampaign" class="campaignStart" href="chapter1/">Spustit hru</a><div id="chapterSelect" hidden><span class="tiny">VÝBĚR KAPITOLY</span><a class="chapterOneLink" href="chapter1/">Chapter 1 · Černé město</a><button id="start">Chapter 2 · Za mlhou</button><button id="continue" hidden>Pokračovat ve výpravě · Chapter 2</button></div><small>Dobrodružství Světlonošů · Svět 717</small></div></section>
+<section id="ending" class="panelOverlay" hidden><div class="titleBox"><span class="tiny">CHAPTER 2</span><div class="titleRule"></div><h2 id="endingWord">KONEC</h2><h3>ZA MLHOU</h3><div id="endStats"></div><button id="endJournal">Otevřít kroniku</button><button id="endRestart">Hrát znovu</button></div></section>
+<div id="touch"><div class="dpad"><button data-key="w" aria-label="Nahoru">↑</button><button data-key="a" aria-label="Doleva">←</button><button data-key="s" aria-label="Dolů">↓</button><button data-key="d" aria-label="Doprava">→</button></div><button id="touchE">E</button><button id="touchSpace">✦</button></div><div id="loading">Načítání…</div>
+</main><script src="map_bundle.js"></script><script src="story.js"></script><script src="assets/actors/meta.js"></script><script src="battle.js"></script><script src="ladder.js"></script><script src="forge.js"></script><script src="audio.js"></script><script src="progress.js"></script><script src="game.js"></script></body></html>

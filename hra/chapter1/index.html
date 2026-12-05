@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Světlonoši · Černé město</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="game-shell">
+    <section class="hud">
+      <div>
+        <span class="eyebrow">SVĚTLONOŠI · HRA 717</span>
+        <strong id="characterName">Rokar</strong>
+      </div>
+
+      <div class="hud-right"><button id="sound" aria-label="Vypnout zvuk">Zvuk: zapnutý</button>
+        <div>SKÓRE <strong id="score">00000</strong></div>
+        <div>REKORD <strong id="best">00000</strong></div>
+      </div>
+    </section>
+
+    <div class="stage-wrap">
+      <canvas id="game" width="1280" height="720" aria-label="717 Runner"></canvas>
+
+      <div class="start-panel" id="startPanel">
+        <span class="eyebrow">SVĚTLONOŠI · HRA 717</span><h1>Černé město</h1>
+        <p>
+          Unikni z Černého města. Přeskoč kládu na cestě. Podlez nízkou větev.
+          Po dosažení milníků se vystřídají členové 717.
+        </p>
+        <button id="startButton">SPUSTIT HRU</button><a class="main-menu-link" href="../">Hlavní menu</a>
+        <div class="controls-help">
+          <span><kbd>SPACE</kbd> / <kbd>↑</kbd> skok</span>
+          <span><kbd>↓</kbd> slide</span>
+        </div>
+      </div>
+
+      <div class="game-over" id="gameOverPanel" hidden>
+        <span id="resultLabel">KONEC BĚHU</span>
+        <strong id="finalScore">0</strong>
+        <button id="restartButton">ZNOVU</button><a class="main-menu-link" href="../">Hlavní menu</a>
+      </div>
+    </div>
+
+    <section class="mobile-controls">
+      <button id="jumpButton">SKOK</button>
+      <button id="slideButton">SLIDE</button>
+    </section>
+  </main>
+
+  <script src="../progress.js"></script><script src="../audio.js"></script><script src="audio.js"></script><script src="game.js"></script>
+</body>
+</html>

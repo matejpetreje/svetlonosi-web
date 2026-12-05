@@ -1,1117 +1,322 @@
-(() => {
-  "use strict";
-
-  const canvas = document.getElementById("game");
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-
-  const ui = {
-    score: document.getElementById("score"),
-    best: document.getElementById("best"),
-    characterName: document.getElementById("characterName"),
-    startPanel: document.getElementById("startPanel"),
-    gameOverPanel: document.getElementById("gameOverPanel"),
-    resultLabel: document.getElementById("resultLabel"),
-    finalScore: document.getElementById("finalScore"),
-    startButton: document.getElementById("startButton"),
-    restartButton: document.getElementById("restartButton"),
-    jumpButton: document.getElementById("jumpButton"),
-    slideButton: document.getElementById("slideButton")
-  };
-
-  const W = canvas.width;
-  const H = canvas.height;
-  const CELL = 256;
-
-  const SCENE = {
-    groundY: 640,
-    farY: 0,
-    roadY: 407,
-    roadH: 365,
-    grassY: 610,
-    grassH: 114
-  };
-
-  const PLAYER_SCALE = 1.22;
-  const PLAYER_DW = CELL * PLAYER_SCALE;
-  const PLAYER_DX_OFFSET = 75;
-  const PLAYER_DY_OFFSET = 223;
-  const FINISH_SCORE = 4000;
-  const FINAL_OBSTACLE_PREP_SCORE = 3985;
-  const FINISH_DURATION = 3.55;
-
-  const PHYSICS = {
-    jumpVelocity: -600,
-    gravity: 850,
-    minSlideTime: 1.6
-  };
-
-  const CUTSCENE = {
-    fogInStart: 1.35,
-    fogInEnd: 2.95,
-    quakeStart: 2.9,
-    quakeEnd: 3.9,
-    ruinsSwap: 3.35,
-    revealStart: 3.65,
-    revealEnd: 5.0,
-    deathStart: 4.18,
-    deathEnd: 5.28,
-    getUpStart: 5.30,
-    getUpEnd: 6.72,
-    turnStart: 7.12,
-    runStart: 7.55,
-    cameraSettleStart: 7.85,
-    cameraSettleEnd: 10.75,
-    end: 10.95,
-    runSpeed: 320,
-    rokarX: 845,
-    gameplayX: 158,
-    runEndAnchorX: 158 - PLAYER_DX_OFFSET + (CELL * PLAYER_SCALE) / 2,
-    medusaX: 505,
-    pubX: 65,
-    pubY: 40,
-    ruinsY: 9,
-    pubSize: 770
-  };
-
-  const images = {};
-  const loadImage = src => new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = src;
-  });
-
-  const characterDefs = [
-    {
-      name: "Rokar",
-      milestone: 0,
-      size: 1,
-      runBottom: 202,
-      airFrame: 5,
-      landingFrame: 13,
-      run: "assets/characters/rokar-run.png",
-      jump: "assets/characters/rokar-jump.png",
-      slide: "assets/characters/rokar-slide.png",
-      frames: {run:23,jump:20,slide:14}
-    },
-    {
-      name: "Rendel",
-      milestone: 1000,
-      size: 1.35,
-      runBottom: 181,
-      airFrame: 9,
-      landingFrame: 13,
-      run: "assets/characters/rendel-run.png",
-      jump: "assets/characters/rendel-jump.png",
-      slide: "assets/characters/rendel-slide.png",
-      frames: {run:13,jump:15,slide:13}
-    },
-    {
-      name: "Kartář",
-      milestone: 2000,
-      size: 1.21,
-      runBottom: 191,
-      airFrame: 9,
-      landingFrame: 13,
-      run: "assets/characters/kartar-run.png",
-      jump: "assets/characters/kartar-jump.png",
-      slide: "assets/characters/kartar-slide.png",
-      frames: {run:21,jump:15,slide:14}
-    },
-    {
-      name: "Ernst",
-      milestone: 3000,
-      size: 1.19,
-      runBottom: 187,
-      airFrame: 9,
-      landingFrame: 13,
-      run: "assets/characters/ernst-run.png",
-      jump: "assets/characters/ernst-jump.png",
-      slide: "assets/characters/ernst-slide.png",
-      frames: {run:19,jump:15,slide:12}
-    }
-  ];
-
-  const backgrounds = {
-    far: "assets/backgrounds/far-landscape.png",
-    road: "assets/backgrounds/road-layer.png",
-    grass: "assets/backgrounds/grass-layer.png"
-  };
-
-  const obstacleAssets = {
-    log: "assets/obstacles/log.png",
-    branch: "assets/obstacles/branch-tree.png"
-  };
-
-  const fogAssets = {
-    back: "assets/effects/Front-Fog-1.png",
-    front: "assets/effects/Front-Fog-2.png"
-  };
-
-  const cutsceneAssets = {
-    pub: "assets/cutscene/pub.png",
-    ruins: "assets/cutscene/pub-ruins.png",
-    medusa: "assets/cutscene/medusa-fly.png",
-    rokarIdle: "assets/cutscene/rokar-idle.png",
-    rokarDeath: "assets/cutscene/rokar-death.png",
-    rokarGetUp: "assets/cutscene/rokar-get-up.png"
-  };
-
-  const cutsceneFrames = {
-    rokarIdle: 12,
-    rokarDeath: 12,
-    rokarGetUp: 17,
-    medusa: 17
-  };
-
-  let loaded = false;
-  let running = false;
-  let gameOver = false;
-  let phase = "menu";
-  let lastTime = 0;
-  let score = 0;
-  let best = Number(localStorage.getItem("runner717-best") || 0);
-
-  let farOffset = 0;
-  let roadOffset = 0;
-  let grassOffset = 0;
-
-  let speed = 320;
-  let spawnTimer = 2.0;
-  let finishPending = false;
-  let finalObstaclePrepared = false;
-  let finishTimer = 0;
-  let cutsceneTimer = 0;
-  let endQuestionTimeout = null;
-
-  const obstacles = [];
-
-  const player = {
-    x: 158,
-    y: SCENE.groundY,
-    vy: 0,
-    state: "run",
-    slideTimer: 0,
-    characterIndex: 0,
-    animTime: 0,
-    milestoneFlash: 0
-  };
-
-  const keyState = { down: false };
-
-  ui.best.textContent = String(best).padStart(5,"0");
-
-  async function preload() {
-    const all = [];
-
-    for (const character of characterDefs) {
-      for (const state of ["run","jump","slide"]) {
-        const key = `${character.name}-${state}`;
-        all.push(
-          loadImage(character[state]).then(img => {
-            images[key] = img;
-          })
-        );
-      }
-    }
-
-    for (const [key, src] of Object.entries(backgrounds)) {
-      all.push(
-        loadImage(src).then(img => {
-          images[`bg-${key}`] = img;
-        })
-      );
-    }
-
-    for (const [key, src] of Object.entries(obstacleAssets)) {
-      all.push(
-        loadImage(src).then(img => {
-          images[`ob-${key}`] = img;
-        })
-      );
-    }
-
-    for (const [key, src] of Object.entries(fogAssets)) {
-      all.push(
-        loadImage(src).then(img => {
-          images[`fog-${key}`] = img;
-        })
-      );
-    }
-
-    for (const [key, src] of Object.entries(cutsceneAssets)) {
-      all.push(
-        loadImage(src).then(img => {
-          images[`cut-${key}`] = img;
-        })
-      );
-    }
-
-    await Promise.all(all);
-    loaded = true;
-    drawIdle();
-  }
-
-  function clearEndQuestionTimer() {
-    if (endQuestionTimeout !== null) {
-      window.clearTimeout(endQuestionTimeout);
-      endQuestionTimeout = null;
-    }
-  }
-
-  function reset() {
-    clearEndQuestionTimer();
-
-    score = 0;
-    speed = 320;
-    spawnTimer = 1.9;
-    obstacles.length = 0;
-    finishPending = false;
-    finalObstaclePrepared = false;
-    finishTimer = 0;
-    cutsceneTimer = 0;
-
-    farOffset = 0;
-    roadOffset = 0;
-    grassOffset = 0;
-
-    player.x = 158;
-    player.y = SCENE.groundY;
-    player.vy = 0;
-    player.state = "run";
-    player.slideTimer = 0;
-    player.characterIndex = 0;
-    player.animTime = 0;
-    player.milestoneFlash = 0;
-
-    keyState.down = false;
-
-    ui.score.textContent = "00000";
-    ui.characterName.textContent = characterDefs[0].name;
-    ui.resultLabel.textContent = "KONEC BĚHU";
-    ui.finalScore.textContent = "0";
-
-    gameOver = false;
-  }
-
-  function start() {
-    if (!loaded) return;
-
-    reset();
-    running = true;
-    phase = "cutscene";
-    ui.startPanel.hidden = true;
-    ui.startPanel.style.display = "none";
-    ui.gameOverPanel.hidden = true;
-    lastTime = performance.now();
-    requestAnimationFrame(loop);
-  }
-
-  function beginGameplay() {
-    phase = "play";
-    cutsceneTimer = CUTSCENE.end;
-
-    const inheritedCameraX = cutsceneCameraX(CUTSCENE.end);
-    player.x = CUTSCENE.gameplayX;
-    player.y = SCENE.groundY;
-    player.vy = 0;
-    player.state = "run";
-    player.slideTimer = 0;
-    player.characterIndex = 0;
-    player.animTime = CUTSCENE.end - CUTSCENE.runStart;
-    player.milestoneFlash = 0;
-    keyState.down = false;
-
-    farOffset = inheritedCameraX * 0.08;
-    roadOffset = inheritedCameraX;
-    grassOffset = inheritedCameraX;
-    speed = CUTSCENE.runSpeed;
-    spawnTimer = 1.75;
-    finishPending = false;
-    finalObstaclePrepared = false;
-    obstacles.length = 0;
-
-    ui.score.textContent = "00000";
-    ui.characterName.textContent = "Rokar";
-  }
-
-  function endGame(completed = false) {
-    running = false;
-    gameOver = true;
-    phase = "gameover";
-    keyState.down = false;
-
-    const rounded = completed ? FINISH_SCORE : Math.floor(score);
-    best = Math.max(best, rounded);
-    localStorage.setItem("runner717-best", best);
-
-    ui.best.textContent = String(best).padStart(5,"0");
-    ui.finalScore.textContent = rounded;
-    ui.resultLabel.textContent = completed ? "KONEC" : "KONEC BĚHU";
-    ui.gameOverPanel.hidden = false;
-
-    if (completed) {
-      clearEndQuestionTimer();
-      endQuestionTimeout = window.setTimeout(() => {
-        if (gameOver && phase === "gameover") {
-          ui.resultLabel.textContent = "KONEC?";
-        }
-      }, 2000);
-    }
-  }
-
-  function isOnGround() {
-    return Math.abs(player.y - SCENE.groundY) < 1;
-  }
-
-  function jump() {
-    if (!running || phase !== "play" || finishPending && score >= FINISH_SCORE && obstacles.length === 0) return;
-
-    if (isOnGround()) {
-      player.vy = PHYSICS.jumpVelocity;
-      player.state = "jump";
-      player.animTime = 0;
-      player.slideTimer = 0;
-    }
-  }
-
-  function startSlide() {
-    if (!running || phase !== "play" || finishPending && score >= FINISH_SCORE && obstacles.length === 0) return;
-
-    if (isOnGround() && player.state === "run") {
-      player.state = "slide";
-      player.slideTimer = Math.max(player.slideTimer, PHYSICS.minSlideTime);
-      player.animTime = 0;
-    }
-  }
-
-  function update(dt) {
-    if (phase === "cutscene") {
-      updateCutscene(dt);
-      return;
-    }
-
-    if (phase === "finish") {
-      updateFinish(dt);
-      return;
-    }
-
-    if (phase !== "play") return;
-
-    farOffset += speed * 0.08 * dt;
-    roadOffset += speed * dt;
-    grassOffset += speed * dt;
-    player.animTime += dt;
-
-    score = Math.min(FINISH_SCORE, score + dt * 45);
-    speed = Math.min(560, 320 + score * 0.055);
-    ui.score.textContent = String(Math.floor(score)).padStart(5,"0");
-    updateCharacterByMilestone();
-
-    updatePlayerPhysics(dt);
-
-    if (!finalObstaclePrepared && score >= FINAL_OBSTACLE_PREP_SCORE) {
-      prepareFinalObstacle();
-    }
-
-    if (score < FINISH_SCORE && !finalObstaclePrepared) {
-      spawnTimer -= dt;
-      if (spawnTimer <= 0) {
-        const obstacle = spawnObstacle();
-        const recovery = obstacle.type === "branch" ? 2.0 : 1.45;
-        spawnTimer = obstacle.drawW / speed + recovery + Math.random() * 0.35;
-      }
-    } else if (score >= FINISH_SCORE) {
-      finishPending = true;
-    }
-
-    for (const obstacle of obstacles) {
-      obstacle.x -= speed * dt;
-    }
-
-    while (obstacles.length && obstacles[0].x + obstacles[0].drawW < 0) {
-      obstacles.shift();
-    }
-
-    checkCollision();
-    if (!running || phase !== "play") return;
-
-    if (finishPending && obstacles.length === 0 && isOnGround()) {
-      startFinish();
-    }
-  }
-
-  function updateCutscene(dt) {
-    cutsceneTimer += dt;
-    player.animTime += dt;
-
-    if (cutsceneTimer >= CUTSCENE.end) {
-      beginGameplay();
-    }
-  }
-
-  function updateFinish(dt) {
-    finishTimer += dt;
-    farOffset += speed * 0.08 * dt;
-    roadOffset += speed * dt;
-    grassOffset += speed * dt;
-    player.animTime += dt;
-    player.x += 340 * dt;
-
-    if (finishTimer >= FINISH_DURATION) {
-      endGame(true);
-    }
-  }
-
-  function updatePlayerPhysics(dt) {
-    if (player.state === "jump") {
-      player.vy += PHYSICS.gravity * dt;
-      player.y += player.vy * dt;
-
-      if (player.y >= SCENE.groundY) {
-        player.y = SCENE.groundY;
-        player.vy = 0;
-        if (keyState.down) {
-          player.state = "slide";
-          player.slideTimer = PHYSICS.minSlideTime;
-        } else {
-          player.state = "run";
-          player.slideTimer = 0;
-        }
-        player.animTime = 0;
-      }
-    }
-
-    if (player.state === "slide") {
-      if (keyState.down) {
-        player.slideTimer = Math.max(player.slideTimer, 0.16);
-      }
-
-      player.slideTimer -= dt;
-
-      if (player.slideTimer <= 0 && !keyState.down) {
-        player.state = "run";
-        player.animTime = 0;
-      }
-    }
-
-    if (player.milestoneFlash > 0) {
-      player.milestoneFlash -= dt;
-    }
-  }
-
-  function prepareFinalObstacle() {
-    finalObstaclePrepared = true;
-    spawnTimer = Number.POSITIVE_INFINITY;
-
-    const hasUpcomingObstacle = obstacles.some(obstacle =>
-      obstacle.x + obstacle.drawW > player.x + 520
-    );
-
-    if (!hasUpcomingObstacle) {
-      spawnObstacle();
-    }
-  }
-
-  function startFinish() {
-    phase = "finish";
-    finishTimer = 0;
-    finishPending = false;
-    obstacles.length = 0;
-    player.characterIndex = characterDefs.length - 1;
-    player.y = SCENE.groundY;
-    player.vy = 0;
-    player.state = "run";
-    player.animTime = 0;
-    player.milestoneFlash = 0;
-    keyState.down = false;
-    ui.characterName.textContent = "Ernst";
-  }
-
-  function updateCharacterByMilestone() {
-    let next = 0;
-
-    for (let i = 0; i < characterDefs.length; i++) {
-      if (score >= characterDefs[i].milestone) {
-        next = i;
-      }
-    }
-
-    if (next !== player.characterIndex) {
-      player.characterIndex = next;
-      player.animTime = 0;
-      player.milestoneFlash = 1.15;
-      ui.characterName.textContent = characterDefs[next].name;
-    }
-  }
-
-  function spawnObstacle() {
-    const type = Math.random() < 0.52 ? "log" : "branch";
-    const previous = obstacles[obstacles.length - 1];
-    const gap = speed * (previous?.type === "branch" && type === "log" ? 2.0 : 1.4);
-    const spawnX = Math.max(
-      W + 95,
-      previous ? previous.x + previous.drawW + gap : W + 95
-    );
-
-    if (type === "log") {
-      const drawW = 270;
-      const drawH = 220;
-      const obstacle = {
-        type,
-        x: spawnX,
-        y: SCENE.groundY - 128,
-        drawW,
-        drawH,
-        hitbox: {kind: "log"}
-      };
-      obstacles.push(obstacle);
-      return obstacle;
-    }
-
-    const drawW = 480;
-    const drawH = 600;
-    const obstacle = {
-      type,
-      x: spawnX,
-      y: 120,
-      drawW,
-      drawH,
-      trunkSplit: 0.43,
-      hitbox: {kind: "branch"}
-    };
-    obstacles.push(obstacle);
-    return obstacle;
-  }
-
-  function playerRect(stateOverride = player.state) {
-    const dx = player.x - PLAYER_DX_OFFSET;
-    const dy = player.y - PLAYER_DY_OFFSET;
-
-    if (stateOverride === "slide") {
-      if (player.animTime < 0.14) return playerRect("run");
-      return {
-        x: dx + 80,
-        y: player.y - 100,
-        w: 145,
-        h: 112
-      };
-    }
-
-    return {
-      x: dx + 77,
-      y: dy + 68,
-      w: 127,
-      h: 148
-    };
-  }
-
-  function intersects(a,b) {
-    return (
-      a.x < b.x + b.w &&
-      a.x + a.w > b.x &&
-      a.y < b.y + b.h &&
-      a.y + a.h > b.y
-    );
-  }
-
-  function checkCollision() {
-    const p = playerRect();
-
-    for (const obstacle of obstacles) {
-      if (obstacleCollision(p, obstacle)) {
-        endGame();
-        return;
-      }
-    }
-  }
-
-  function obstacleCollision(p, obstacle) {
-    const {x, y, drawW: w, drawH: h} = obstacle;
-
-    if (obstacle.type === "branch") {
-      return intersects(p, {
-        x: x + w * .43,
-        y: y + h * .59,
-        w: w * .42,
-        h: h * .085
-      });
-    }
-
-    for (let i = 0; i < 6; i++) {
-      const t = (i + .5) / 6;
-      const band = {
-        x: x + w * (.13 + i * .115),
-        y: y + h * (.23 + t * .54),
-        w: w * .15,
-        h: h * .22
-      };
-      if (intersects(p, band)) return true;
-    }
-
-    return false;
-  }
-
-  function loop(now) {
-    if (!running) return;
-
-    const dt = Math.min(0.032, (now - lastTime) / 1000);
-    lastTime = now;
-
-    update(dt);
-    draw();
-
-    if (running) {
-      requestAnimationFrame(loop);
-    }
-  }
-
-  function draw() {
-    ctx.clearRect(0,0,W,H);
-
-    if (phase === "menu" || phase === "cutscene") {
-      drawCutscene();
-      return;
-    }
-
-    drawGameplayWorld();
-  }
-
-  function drawGameplayWorld() {
-    drawScrollingImage(images["bg-far"], farOffset, SCENE.farY, W, H);
-    drawScrollingImage(images["bg-road"], roadOffset, SCENE.roadY, W, SCENE.roadH);
-
-    const grad = ctx.createLinearGradient(0,420,0,H);
-    grad.addColorStop(0,"rgba(0,0,0,0)");
-    grad.addColorStop(1,"rgba(11,18,8,.16)");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0,420,W,H-420);
-
-    if (phase === "finish") drawFinishFog("back");
-    drawObstacleBackParts();
-    drawPlayer();
-    drawObstacleFrontParts();
-
-    drawScrollingImage(images["bg-grass"], grassOffset, SCENE.grassY, W, SCENE.grassH);
-    if (phase === "finish") drawFinishFog("front");
-
-    drawSpeedIndicator();
-
-    if (player.milestoneFlash > 0 && phase === "play") {
-      drawMilestoneFlash();
-    }
-  }
-
-  function drawCutscene() {
-    const t = phase === "menu" ? 0 : cutsceneTimer;
-    const shake = cutsceneShake(t);
-    const cameraX = cutsceneCameraX(t);
-
-    ctx.save();
-    ctx.translate(shake.x, shake.y);
-
-    drawScrollingImage(images["bg-far"], cameraX * 0.08, SCENE.farY, W, H);
-    drawScrollingImage(images["bg-road"], cameraX, SCENE.roadY, W, SCENE.roadH);
-
-    const showRuins = t >= CUTSCENE.ruinsSwap;
-    drawCutscenePub(showRuins, cameraX);
-
-    if (showRuins) {
-      drawCutsceneMedusa(t, cameraX);
-    }
-
-    drawCutsceneFog(t, "back");
-    drawCutsceneRokar(t, cameraX);
-    drawScrollingImage(images["bg-grass"], cameraX, SCENE.grassY, W, SCENE.grassH);
-    drawCutsceneFog(t, "front");
-
-    ctx.restore();
-  }
-
-  function cutsceneShake(t) {
-    if (t < CUTSCENE.quakeStart || t > CUTSCENE.quakeEnd) {
-      return {x:0,y:0};
-    }
-
-    const inOut = Math.sin(
-      ((t - CUTSCENE.quakeStart) / (CUTSCENE.quakeEnd - CUTSCENE.quakeStart)) * Math.PI
-    );
-    return {
-      x: Math.round((Math.sin(t * 91) * 7 + Math.sin(t * 53) * 4) * inOut),
-      y: Math.round((Math.cos(t * 77) * 5 + Math.sin(t * 41) * 3) * inOut)
-    };
-  }
-
-  function drawCutscenePub(ruined, cameraX) {
-    const img = images[ruined ? "cut-ruins" : "cut-pub"];
-    if (!img) return;
-
-    ctx.drawImage(
-      img,
-      CUTSCENE.pubX - cameraX,
-      ruined ? CUTSCENE.ruinsY : CUTSCENE.pubY,
-      CUTSCENE.pubSize,
-      CUTSCENE.pubSize
-    );
-  }
-
-  function drawCutsceneMedusa(t, cameraX) {
-    const img = images["cut-medusa"];
-    if (!img) return;
-
-    const reveal = clamp01((t - CUTSCENE.revealStart) / 0.7);
-    if (reveal <= 0) return;
-
-    const fps = 10;
-    const frame = Math.floor(Math.max(0, t - CUTSCENE.ruinsSwap) * fps) % cutsceneFrames.medusa;
-    const bob = Math.sin(t * 2.6) * 7;
-
-    ctx.save();
-    ctx.globalAlpha = reveal;
-    drawSpriteFrame(img, frame, {
-      x: CUTSCENE.medusaX - cameraX,
-      y: 195 + bob,
-      scale: 1.58,
-      anchor: "top-center",
-      flipX: false
-    });
-    ctx.restore();
-  }
-
-  function drawCutsceneRokar(t, cameraX) {
-    let sheet = images["cut-rokarIdle"];
-    let frame = 0;
-    let flipX = true;
-    let x = CUTSCENE.rokarX - cameraX;
-    let scale = 1.27;
-    let bottom = 204;
-    let feetY = SCENE.groundY + 1;
-
-    if (t < CUTSCENE.deathStart) {
-      frame = Math.floor(t * 8) % cutsceneFrames.rokarIdle;
-    } else if (t < CUTSCENE.deathEnd) {
-      sheet = images["cut-rokarDeath"];
-      const p = clamp01((t - CUTSCENE.deathStart) / (CUTSCENE.deathEnd - CUTSCENE.deathStart));
-      frame = Math.min(cutsceneFrames.rokarDeath - 1, Math.floor(p * cutsceneFrames.rokarDeath));
-      bottom = 208;
-    } else if (t < CUTSCENE.getUpEnd) {
-      sheet = images["cut-rokarGetUp"];
-      const p = clamp01((t - CUTSCENE.getUpStart) / (CUTSCENE.getUpEnd - CUTSCENE.getUpStart));
-      frame = Math.min(cutsceneFrames.rokarGetUp - 1, Math.floor(p * cutsceneFrames.rokarGetUp));
-      bottom = 203;
-    } else if (t < CUTSCENE.runStart) {
-      frame = Math.floor(t * 8) % cutsceneFrames.rokarIdle;
-      if (t >= CUTSCENE.turnStart) {
-        const turnP = clamp01((t - CUTSCENE.turnStart) / (CUTSCENE.runStart - CUTSCENE.turnStart));
-        flipX = turnP < 0.52;
-      }
-    } else {
-      sheet = images["Rokar-run"];
-      const runT = t - CUTSCENE.runStart;
-      frame = Math.floor(runT * 14) % characterDefs[0].frames.run;
-      flipX = false;
-      const worldX = cutsceneRokarWorldX(t);
-      x = worldX - cameraX;
-      scale = PLAYER_SCALE * characterDefs[0].size;
-      bottom = characterDefs[0].runBottom;
-      feetY = SCENE.groundY + 23;
-    }
-
-    if (!sheet) return;
-
-    drawSpriteFrame(sheet, frame, {
-      x,
-      y: feetY,
-      scale,
-      anchor: "feet-center",
-      sourceBottom: bottom,
-      flipX
-    });
-  }
-
-  function cutsceneRokarWorldX(t) {
-    if (t <= CUTSCENE.runStart) return CUTSCENE.rokarX;
-    return CUTSCENE.rokarX + (t - CUTSCENE.runStart) * CUTSCENE.runSpeed;
-  }
-
-  function cutsceneCameraX(t) {
-    if (t <= CUTSCENE.runStart) return 0;
-
-    const worldX = cutsceneRokarWorldX(t);
-    const settle = smoothstep(CUTSCENE.cameraSettleStart, CUTSCENE.cameraSettleEnd, t);
-    const desiredScreenX = CUTSCENE.rokarX + (CUTSCENE.runEndAnchorX - CUTSCENE.rokarX) * settle;
-
-    return Math.max(0, worldX - desiredScreenX);
-  }
-
-  function drawCutsceneFog(t, layer) {
-    const img = images[layer === "back" ? "fog-back" : "fog-front"];
-    if (!img || phase === "menu") return;
-
-    const fogIn = smoothstep(CUTSCENE.fogInStart, CUTSCENE.fogInEnd, t);
-    const fogOut = smoothstep(CUTSCENE.revealStart, CUTSCENE.revealEnd, t);
-    const amount = clamp01(fogIn * (1 - fogOut));
-
-    if (amount <= 0.001) return;
-
-    const front = layer === "front";
-    const alpha = front ? 0.72 : 0.95;
-    const drift = front ? 0.11 : 0;
-    const rightX = W * (1 - amount) + W * drift;
-    const leftX = -W * (1 - amount) - W * drift;
-
-    ctx.save();
-    ctx.globalAlpha = amount * alpha;
-
-    ctx.drawImage(img, Math.round(rightX), 0, W, H);
-
-    ctx.translate(W, 0);
-    ctx.scale(-1, 1);
-    ctx.drawImage(img, Math.round(-leftX), 0, W, H);
-
-    ctx.restore();
-  }
-
-  function drawSpriteFrame(img, frame, options) {
-    const cols = 5;
-    const sx = (frame % cols) * CELL;
-    const sy = Math.floor(frame / cols) * CELL;
-    const scale = options.scale ?? 1;
-    const drawW = CELL * scale;
-    const drawH = CELL * scale;
-
-    let dx = options.x;
-    let dy = options.y;
-
-    if (options.anchor === "top-center") {
-      dx -= drawW / 2;
-    } else if (options.anchor === "feet-center") {
-      dx -= drawW / 2;
-      const sourceBottom = options.sourceBottom ?? CELL;
-      dy -= sourceBottom * scale;
-    }
-
-    ctx.save();
-
-    if (options.flipX) {
-      ctx.translate(Math.round(dx + drawW), 0);
-      ctx.scale(-1, 1);
-      ctx.drawImage(
-        img,
-        sx, sy, CELL, CELL,
-        0, Math.round(dy), drawW, drawH
-      );
-    } else {
-      ctx.drawImage(
-        img,
-        sx, sy, CELL, CELL,
-        Math.round(dx), Math.round(dy), drawW, drawH
-      );
-    }
-
-    ctx.restore();
-  }
-
-  function drawIdle() {
-    if (!loaded) return;
-    phase = "menu";
-    draw();
-  }
-
-  function drawScrollingImage(img, offset, y, targetW, targetH) {
-    if (!img) return;
-
-    const scale = targetH / img.height;
-    const drawW = Math.round(img.width * scale);
-    let x = -Math.floor(offset % drawW);
-
-    while (x < targetW) {
-      ctx.drawImage(img, x, y, drawW, targetH);
-      x += drawW;
-    }
-  }
-
-  function drawPlayer() {
-    const def = characterDefs[player.characterIndex];
-    const state = player.state;
-    const sheet = images[`${def.name}-${state}`];
-
-    if (!sheet) return;
-
-    const frameCount = def.frames[state];
-    const fps = 14;
-    let frame;
-
-    if (state === "jump") {
-      const height = SCENE.groundY - player.y;
-      if (player.animTime < .12) {
-        frame = Math.min(2, Math.floor(player.animTime * 22));
-      } else if (player.vy < 0 || height > 32) {
-        frame = def.airFrame;
-      } else {
-        frame = def.landingFrame;
-      }
-    } else if (state === "slide") {
-      frame = Math.min(frameCount - 1, Math.floor(player.animTime * 14));
-    } else {
-      frame = Math.floor(player.animTime * fps) % frameCount;
-    }
-
-    const cols = 5;
-    const sx = (frame % cols) * CELL;
-    const sy = Math.floor(frame / cols) * CELL;
-
-    const scale = PLAYER_SCALE * def.size;
-    const drawW = CELL * scale;
-    const drawH = CELL * scale;
-    const dx = player.x - PLAYER_DX_OFFSET - (drawW - PLAYER_DW) / 2;
-    const dy = player.y + 23 - def.runBottom * scale;
-    ctx.drawImage(sheet, sx, sy, CELL, CELL, dx, dy, drawW, drawH);
-  }
-
-  function drawFinishFog(layer) {
-    const img = images[`fog-${layer}`];
-    if (!img) return;
-
-    const progress = clamp01(finishTimer / FINISH_DURATION);
-    const eased = progress * progress * (3 - 2 * progress);
-    const front = layer === "front";
-    const entryDelay = front ? 0.12 : 0;
-    const local = clamp01((eased - entryDelay) / (1 - entryDelay));
-    const x = W * (1 - local) * (front ? 0.98 : 0.82);
-
-    ctx.save();
-    ctx.globalAlpha = (front ? .34 : .46) + local * (front ? .66 : .54);
-    ctx.drawImage(img, Math.round(x), 0, W, H);
-    ctx.restore();
-  }
-
-  function drawObstacleBackParts() {
-    for (const obstacle of obstacles) {
-      const img = images[`ob-${obstacle.type}`];
-      if (!img) continue;
-
-      if (obstacle.type === "branch") {
-        const splitW = Math.floor(img.width * obstacle.trunkSplit);
-        const drawSplitW = Math.floor(obstacle.drawW * obstacle.trunkSplit);
-        ctx.drawImage(
-          img,
-          0, 0, splitW, img.height,
-          Math.round(obstacle.x), Math.round(obstacle.y), drawSplitW, obstacle.drawH
-        );
-      } else {
-        ctx.drawImage(img, Math.round(obstacle.x), Math.round(obstacle.y), obstacle.drawW, obstacle.drawH);
-      }
-    }
-  }
-
-  function drawObstacleFrontParts() {
-    for (const obstacle of obstacles) {
-      if (obstacle.type !== "branch") continue;
-      const img = images[`ob-${obstacle.type}`];
-      if (!img) continue;
-
-      const splitW = Math.floor(img.width * obstacle.trunkSplit);
-      const srcW = img.width - splitW;
-      const drawX = Math.round(obstacle.x + obstacle.drawW * obstacle.trunkSplit);
-      const drawW = Math.round(obstacle.drawW * (1 - obstacle.trunkSplit));
-
-      ctx.drawImage(
-        img,
-        splitW, 0, srcW, img.height,
-        drawX, Math.round(obstacle.y), drawW, obstacle.drawH
-      );
-    }
-  }
-
-  function drawSpeedIndicator() {
-    if (phase === "cutscene" || phase === "menu") return;
-
-    ctx.save();
-    ctx.font = "700 14px system-ui";
-    ctx.fillStyle = "rgba(255,248,221,.82)";
-    ctx.textAlign = "right";
-    ctx.fillText(`${Math.round(speed)} px/s`, W - 20, 30);
-    ctx.restore();
-  }
-
-  function drawMilestoneFlash() {
-    const alpha = Math.min(1, player.milestoneFlash * 1.5);
-
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = "rgba(12,10,5,.68)";
-    ctx.fillRect(420,55,440,86);
-    ctx.strokeStyle = "#e6b750";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(420,55,440,86);
-    ctx.fillStyle = "#ffe49a";
-    ctx.font = "800 30px system-ui";
-    ctx.textAlign = "center";
-    ctx.fillText(`NA TRAŤ VSTUPUJE ${characterDefs[player.characterIndex].name.toUpperCase()}`, W / 2, 108);
-    ctx.restore();
-  }
-
-  function clamp01(value) {
-    return Math.max(0, Math.min(1, value));
-  }
-
-  function smoothstep(edge0, edge1, value) {
-    const x = clamp01((value - edge0) / (edge1 - edge0));
-    return x * x * (3 - 2 * x);
-  }
-
-  document.addEventListener("keydown", event => {
-    if (["Space","ArrowUp","ArrowDown"].includes(event.code)) {
-      event.preventDefault();
-    }
-
-    if (event.code === "Space" || event.code === "ArrowUp") {
-      if (!running && (gameOver || phase === "menu")) {
-        start();
-      } else {
-        jump();
-      }
-    }
-
-    if (event.code === "ArrowDown") {
-      if (keyState.down || event.repeat) return;
-      keyState.down = true;
-      startSlide();
-    }
-  });
-
-  document.addEventListener("keyup", event => {
-    if (event.code === "ArrowDown") {
-      keyState.down = false;
-    }
-  });
-
-  ui.startButton.addEventListener("click", start);
-  ui.restartButton.addEventListener("click", start);
-
-  ui.jumpButton.addEventListener("pointerdown", event => {
-    event.preventDefault();
-    jump();
-  });
-
-  ui.slideButton.addEventListener("pointerdown", event => {
-    event.preventDefault();
-    keyState.down = true;
-    startSlide();
-  });
-
-  ui.slideButton.addEventListener("pointerup", () => {
-    keyState.down = false;
-  });
-
-  ui.slideButton.addEventListener("pointercancel", () => {
-    keyState.down = false;
-  });
-
-  preload().catch(error => {
-    console.error(error);
-    ui.startPanel.querySelector("p").textContent = "Nepodařilo se načíst herní assety. Spusť hru přes lokální HTTP server.";
-  });
+'use strict';
+(()=>{
+const $=id=>document.getElementById(id),canvas=$('game'),ctx=canvas.getContext('2d');
+const MAPS=window.SVETLONOSI_MAPS.maps,STORY=window.STORY,META=window.ACTOR_META;
+const HEROES=[{id:'rokar',name:'Rokar',role:'Luk a stopy',ability:'Vystřelit šíp'},{id:'rendel',name:'Rendel',role:'Síla',ability:'Úder / odsunout kmen'},{id:'ernst',name:'Ernst',role:'Světlo',ability:'Rozsvítit / zhasnout'},{id:'kartar',name:'Kartář',role:'Cesta',ability:'Ukázat Cestu'}];
+const SAVE='svetlonosi-za-mlhou-v1',keys=new Set(),images=new Map(),dirs=['down','left','right','up'];
+let state=fresh(),map,ground,foreground,closed=new Set(),actors={},player={x:272,y:944,dir:'right',walk:0},cam={x:0,y:0},enemies=[],arrows=[],particles=[],trail=[],fog=[],dialog=null,onDialogEnd=null,near=null,started=false,loading=true,last=0,time=0,uiTime=0,sceneTime=0,transition=0,noticeUntil=0,toastUntil=0,invulnerable=0,shield=0,slow=0,reveal=0,cardCooldown=0,attackCooldown=0,light=false,activeFight=null,fightTime=0,soundOn=true,restartConfirm=false,saveErrorShown=false,cinematic=null,exitWarned=false,openingSky=false,skyReturn=0,pathCard=null,openingArt=null,endingAge=0,thrownLog=null,stepDistance=0,hurtUntil=0,bagRun=null;
+const soundscape=window.createForestAudio();
+try{soundOn=localStorage.getItem('svetlonosi-sound')!=='off';}catch{}
+function syncSound(){soundscape.setEnabled(soundOn);$('sound').textContent='Zvuk: '+(soundOn?'zapnutý':'vypnutý');$('sound').setAttribute('aria-label',soundOn?'Vypnout zvuk':'Zapnout zvuk');}
+function actorImage(id,dir){return actors[(id==='rendel'&&state.flags.lolaMachete?'rendel_machete':id)+'_'+Math.max(0,dirs.indexOf(dir))];}
+const battle=window.createStoryBattle({actorSrc:id=>'assets/actors/'+(id==='rendel'&&state.flags.lolaMachete?'rendel_machete':id)+'_0.png',save:data=>{state.battle=data;save();},sound:beep,complete:completeBirdBattle,actor:(target,id,dir,x,y,h,alpha=1)=>{const im=actorImage(id,dir);if(!im)return;target.save();target.globalAlpha=alpha;target.drawImage(im,x-h*im.width/im.height/2,y-h,h*im.width/im.height,h);target.restore();}});
+const ladder=window.createLadderGame({save:data=>{state.ladder=data;save();},sound:beep,complete:completeClimb});
+const forge=window.createForgeGame({save:data=>{state.forge=data;save();},sound:beep,sfx:name=>soundscape.sfx(name),complete:completeForge});
+function fresh(){return {version:1,mapId:1,task:0,hero:0,hp:5,flags:{},completed:[],journal:[],seconds:0,shots:0,cardCount:0,finished:false};}
+function img(src){if(!images.has(src)){images.set(src,new Promise((resolve,reject)=>{const a=new Image();a.onload=()=>resolve(a);a.onerror=()=>reject(Error('Chybí obrázek: '+src));a.src=src}));}return images.get(src);}
+function task(){return STORY[state.mapId].tasks[state.task]||null;}
+function paused(){return loading||!started||battle.active||ladder.active||forge.active||cinematic||dialog||['menu','journal','ending'].some(id=>!$(id).hidden);}
+function toast(s){$('toast').textContent=s;$('toast').hidden=false;toastUntil=uiTime+3.4;}
+function save(){try{localStorage.setItem(SAVE,JSON.stringify({...state,player:{x:player.x,y:player.y,dir:player.dir},light,closed:[...closed]}));return true;}catch(e){if(!saveErrorShown){toast('Prohlížeč nepovolil ukládání. Nezavírej tuto stránku.');saveErrorShown=true;}return false;}}
+function readSave(){try{const x=JSON.parse(localStorage.getItem(SAVE));return x&&x.version===1&&MAPS.some(m=>m.id===x.mapId)&&Number.isInteger(x.task)&&x.task>=0&&x.task<=(x.flags?.chapterRevision===2?STORY[x.mapId].tasks.length:30)&&x.flags&&Array.isArray(x.journal)?x:null;}catch(e){return null;}}
+function beep(freq=400,length=.07,type='sine',volume=.025){soundscape.beep(freq,length,type,volume);if(battle?.active&&length>.4&&type==='sawtooth')soundscape.sfx('shot');}
+function party(){const node=$('party');node.replaceChildren();HEROES.forEach((h,i)=>{const b=document.createElement('button');b.className='hero'+(state.hero===i?' active':'');b.disabled=branchHero()!==null&&i!==branchHero()||map?.id===8&&h.id==='ernst'&&state.flags.ernstExhausted||!availableHero(h.id)||['sleeping','working'].includes(state.units?.[h.id]?.mode);b.setAttribute('aria-label',h.name+', klávesa '+(i+1));const icon=document.createElement('span');icon.className='icon';icon.style.backgroundImage=`url(assets/actors/${h.id==='rendel'&&state.flags.lolaMachete?'rendel_machete':h.id}_0.png)`;icon.style.backgroundSize='contain';icon.style.backgroundPosition='center';const txt=document.createElement('span'),name=document.createElement('strong'),role=document.createElement('small');name.textContent=h.name;role.textContent=state.units?.[h.id]?.mode==='sleeping'?'Spí':state.units?.[h.id]?.mode==='working'?'U kovárny':h.role;txt.append(name,role);const k=document.createElement('kbd');k.textContent=i+1;b.append(icon,txt,k);b.onclick=()=>selectHero(i);node.append(b);});$('abilityLabel').textContent=HEROES[state.hero].ability;}
+function selectHero(i){const locked=branchHero();if(locked!==null&&i!==locked){toast('Teď sleduješ '+HEROES[locked].name+'. Další scéna se přepne automaticky.');return;}if(dialog||cinematic||ladder.active||forge.active||battle.active||loading||!started)return;if(i===3&&state.flags.vanished&&!state.flags.returned){toast(state.flags.cardsCollected?'Kartář zmizel. Jeho balíček nesete s sebou.':'Kartář zmizel. Jeho karty zůstaly na zemi.');return;}if(map.id===8&&HEROES[i].id==='ernst'&&state.flags.ernstExhausted){toast(state.flags.ernstSupported?'Ernsta podpírá Rendel. Ovládej Rendela (2).':'Ernst čeká na pomoc. Dojdi k němu za Rendela (2).');return;}if(!movableHero(HEROES[i].id)){toast(HEROES[i].name+(state.units?.[HEROES[i].id]?.mode==='sleeping'?' spí. Přepni na toho, kdo má hlídku.':' zůstává u kovárny. Vrať se k němu s Blue.'));return;}const previous=HEROES[state.hero].id;if(state.units?.[previous])Object.assign(state.units[previous],player);const pos=heroPosition(HEROES[i].id);state.hero=i;Object.assign(player,{x:pos.x,y:pos.y,dir:pos.dir||'down'});trail=[];party();beep(260+i*70);focus();}
+function focus(){canvas.focus({preventScroll:true});}
+function hud(){$('chapterNo').textContent=`KAPITOLA ${String(state.mapId).padStart(2,'0')} / 08 · SVĚT 717`;$('chapterName').textContent=map.name;$('objective').textContent=activeFight?(activeFight==='battler'?'Odraz bojovníka. Rokar střílí, Rendel udeří zblízka.':'Drž se šelmám z dosahu. Lovci se blíží…'):task()?.goal||(needsCards()?'Vrať se pro Kartářův balíček a zvedni ho klávesou E.':'Najdi cestu dál na okraji lesa.');if(state.mapId===2&&task()?.gather)$('objective').textContent='Nasbírej klacíky pro kruh: '+Math.min(6,twigCount())+' / 6.';$('health').textContent='♥'.repeat(state.hp)+'♡'.repeat(5-state.hp);party();}
+function speak(lines,done=null,context=null){dialog={lines,index:0,context};onDialogEnd=done;keys.clear();$('dialogue').hidden=false;showLine();}
+function showLine(){dialog.elapsed=0;$('nextLine').hidden=false;if(dialog.context?.medical&&dialog.index===2&&!state.flags.examBehind)beginMedicalEntry();if(dialog.context?.medical&&dialog.index>=3)state.flags.examClothes=true;if(dialog.context?.taskId==='help_ernst'&&dialog.index===1&&!state.flags.ernstSupported)cinematic={kind:'escape_help',task:task(),age:0,duration:1.05};if(dialog.context?.taskId==='negotiation'&&dialog.index===2){cinematic={kind:'hunter_silence',age:0,duration:2.4};$('nextLine').disabled=true;}if(dialog.context?.taskId==='shelter_light'&&dialog.index===0){state.flags.centipedeSeen=true;spawnPeekingCentipede();const e=enemies.find(e=>e.kind==='centipede');if(e)dialog.context.point={x:e.x-100,y:e.y-35};}if(dialog.context?.taskId==='night_alarm'&&dialog.index===1){state.units.rokar.mode='waiting';state.units.rendel.mode='waiting';}if(dialog.context?.opening&&dialog.index>=2&&openingSky){openingSky=false;skyReturn=1;}if(dialog.context?.returnCards&&dialog.index===0&&!state.flags.returned)beginReturn();if(dialog.context?.farewell&&dialog.index===1){state.flags.lolaMachete=true;save();}if(dialog.context?.farewell&&dialog.index===dialog.lines.length-1)stageFarewell();if(dialog.context?.vanish&&dialog.index===1&&!state.flags.vanished)beginVanish();if(cinematic?.kind==='escape_help')$('nextLine').disabled=true;const [speaker,line]=dialog.lines[dialog.index];$('speaker').textContent=speaker.toUpperCase();$('line').textContent=line;const match={Rokar:'rokar',Rendel:'rendel',Ernst:'ernst','Kartář':'kartar',Lola:'lola',Lovec:'rifle','Náčelník':'blade','Léčitel':'rifle','Kovář':'blade'}[speaker];$('portrait').hidden=!match;if(match){$('portrait').style.backgroundImage=`url(assets/actors/${match==='rendel'&&state.flags.lolaMachete?'rendel_machete':match}_0.png)`;$('portrait').style.backgroundSize='contain';$('portrait').style.backgroundPosition='center';}if(['Lovec','Náčelník','Léčitel','Kovář'].includes(speaker))soundscape.sfx('hooper');beep(340,.035);}
+function nextLine(){if(!dialog||cinematic)return;if(++dialog.index<dialog.lines.length){showLine();return;}dialog=null;$('dialogue').hidden=true;const done=onDialogEnd;onDialogEnd=null;done?.();focus();}
+function blocked(x,y,obstacles=true){if(!map)return true;const r=5;for(const [dx,dy] of [[-r,-r],[r,-r],[-r,r],[r,r]]){const tx=Math.floor((x+dx)/32),ty=Math.floor((y+dy)/32);if(tx<0||ty<0||tx>=map.columns||ty>=map.rows||map.collision[ty][tx])return true;}if((map.colliders||[]).some(o=>Math.pow((x-o.x)/(o.rx+r),2)+Math.pow((y-o.y)/(o.ry+r),2)<1))return true;return obstacles&&map.obstacles.some(o=>closed.has(o.id)&&x+r>o.x&&x-r<o.x+o.width&&y+r>o.y&&y-r<o.y+o.height);}
+function blockedForPlayer(x,y){return blocked(x,y)||map.id===7&&task()?.id==='rope'&&!state.flags.climbComplete&&y<map.events.find(e=>e.id==='rope').y-65;}
+function nearestFree(x,y){if(!blocked(x,y))return {x,y};for(let r=1;r<15;r++)for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){const px=Math.floor(x/32)*32+16+dx*32,py=Math.floor(y/32)*32+16+dy*32;if(!blocked(px,py))return{x:px,y:py};}return{...map.spawn};}
+async function loadMap(id,restore=null,intro=true){loading=true;$('loading').hidden=false;keys.clear();map=MAPS.find(m=>m.id===id);state.mapId=id;$('stage').classList.remove('farewell');battle.hide();ladder.hide();forge.hide();migrateChapterRevision();migrateVillage();cinematic=null;openingSky=false;skyReturn=0;if(!state.flags.sceneRevision){if(id===1)state.task=Math.min(2,state.task);if(id===3){state.flags.nightAwake=state.task>=2;state.flags.centipedeGone=state.task>=3;state.flags.shelterDamaged=state.task>=3;}if(id>=4){state.flags.nightAwake=true;state.flags.centipedeGone=true;state.flags.morning=true;}if(id===7&&state.completed.includes('7:forge')&&!state.flags.regrouped)state.flags.rendelWorking=true;state.flags.sceneRevision=1;}$('stage').classList.remove('sleeping');if(id===2&&!state.flags.campRevision){if(state.completed.includes('2:camp')){state.flags.campChosen=true;state.task=3;}state.flags.campRevision=1;}if(id>=3&&!state.flags.campRevision){state.flags.shelterBuilt=true;state.flags.ringBuilt=true;state.flags.campRevision=1;}exitWarned=false;$('nextLine').disabled=false;if(restore&&state.flags.vanished&&state.flags.cardsCollected===undefined){state.flags.cardsCollected=id>1;if(id===1){const old=state.journal.find(j=>j.text.includes('Jeho balíček neseme'));if(old)old.text='Kartář zmizel v kartách. Balíček zůstal na zemi.';}}try{[ground,foreground]=await Promise.all([img(map.ground),img(map.foreground),...map.obstacles.filter(o=>o.sprite).map(o=>img(o.sprite.asset))]);closed=new Set(restore?.closed||map.obstacles.filter(o=>o.initiallyClosed).map(o=>o.id));if([2,3].includes(id)){if(!state.flags.campLogRevision){state.flags.campLogRevision=1;if(id===3&&restore?.closed&&!restore.closed.includes('fallen_trunk'))state.flags.campLogCleared=true;}if(state.flags.campLogCleared)closed.delete('fallen_trunk');else closed.add('fallen_trunk');}if(id>=5&&state.flags.grave)state.flags.lolaMachete=true;player={...nearestFree(restore?.player?.x??map.spawn.x,restore?.player?.y??map.spawn.y),dir:restore?.player?.dir||'right',walk:0};enemies=[];arrows=[];particles=[];trail=[];pathCard=null;thrownLog=null;bagRun=null;activeFight=null;fightTime=0;light=restore?.light||false;shield=0;slow=0;reveal=0;invulnerable=time+1.5;hurtUntil=0;stepDistance=0;sceneTime=0;transition=1;fog=Array.from({length:28},(_,i)=>({x:(i*137.1)%map.width,y:(i*211.3)%map.height,size:100+(i%5)*30,speed:5+i%8,phase:i*1.7}));if(id===8)state.flags.medusaGraceUntil=time+5;if(id===8&&state.task>0){state.flags.finalAwake=true;addEnemy('medusa',player.x-210,player.y+160);}if(id===8&&state.task>=4)state.flags.portal=true;if(id===8&&!state.flags.escapeTrailRevision){state.flags.escapeTrailRevision=1;state.unitMap=0;state.npcMap=0;}initializeStaging(restore);if(id===5&&!state.flags.grave)prepareLolaKneel();if(id===5&&state.flags.grave)state.flags.lolaGravePosition={...map.memorial};loading=false;$('loading').hidden=true;hud();cam={x:player.x-canvas.width/2,y:player.y-canvas.height/2};if(intro&&id!==1&&STORY[id].intro.length){$('locationNotice').textContent=map.name;$('locationNotice').hidden=false;noticeUntil=uiTime+2.8;if(id===8&&!state.flags.nightNarrated)beginNightNarration();else speak(STORY[id].intro);}if(restore&&id===1&&state.flags.vanished&&task()?.id==='cards')speak(task().lines.slice(2),()=>finishTask(task()));if(id===2&&state.flags.campSleeping&&!task())beginSleep();if(id===3&&state.flags.campSleeping==='morning')beginSleep('morning');if(id===1&&!state.flags.openingSeen&&(intro||restore))beginOpening();if(id===4&&state.flags.returning&&!state.flags.returned)speak(task().lines,()=>finishTask(task()),{returnCards:true,point:state.flags.returnPosition});if(id===5&&state.flags.mercyPending&&task()?.mercy)beginOffscreenFarewell(task());if(id===6&&state.battle)beginBirdBattle();else if(id===6&&state.flags.hunterArrivalPending)beginHunterArrival();else if(id===6&&state.flags.birdRescued&&task()?.id==='predator')speak(task().after,()=>finishTask(task()),{point:state.npcs.hunter0});if(id===6&&state.flags.birdPickupPending)beginBirdPickup();if(id===7&&state.ladder&&!state.flags.climbComplete)beginClimb();if(id===7&&state.completed.includes('7:rope'))state.flags.climbComplete=true;if(id===2&&state.flags.shelterConstruction&&task()?.build==='shelter')beginConstruction(task());if(id===7&&state.flags.villageSplit&&!restore&&!state.flags.regrouped)splitVillage();if(id===7&&state.forge)forge.start(state.forge);if(id===7&&task()?.id==='forge'&&state.flags.forgedNails===3&&!state.forge)completeForge();if(id===7&&state.flags.examPending&&!state.flags.examinationComplete){if(state.flags.examDressing)dressPatients(task());else beginExamination(task());}if(id===7&&state.flags.reportPending)reportToChief(task());else if(id===7&&task()?.id==='doctor'&&state.flags.examinationComplete&&!dialog)finishMedicalReport(task());if(id===7&&state.flags.villageSplit&&!state.flags.villageSequenceRevision){state.flags.villageSequenceRevision=1;if(task()?.id==='blue')beginBranchCut('blue');}if(id===7&&state.flags.villageDeparturesPending)beginVillageDepartures();if(id===7&&state.flags.branchCutPending)beginBranchCut(state.flags.branchCutPending);if(id===7&&branchHero()!==null&&!cinematic&&!forge.active&&!dialog){forceHero(branchHero());if(task()?.id==='doctor'&&!state.flags.examPending&&!state.flags.examinationComplete)beginBranchCut('doctor');}if(id===8&&state.task===0&&!state.flags.nightNarrated&&!dialog)beginNightNarration();if(id===8&&state.task>0){state.flags.nightNarrated=true;if(!state.finished)forceHero(0);}if(id===8&&state.flags.endingPending&&!state.finished)beginEndingMist();if(started)save();}catch(e){$('loading').textContent=e.message+'. Obnov stránku a zkus to znovu.';console.error(e);}}
+function eventFor(t=task()){if(map.id===5&&['lola_last','grave','mercy'].includes(t?.id)&&state.npcs?.lola)return{...state.npcs.lola,id:t.id,title:t.id==='grave'?'Pohřbít Lolu':'Lola'};if(map.id===6&&t?.id==='negotiation'&&state.npcs?.hunter0)return{...state.npcs.hunter0,id:t.id,title:'Hooperští lovci'};if(map.id===7&&['regroup','departure'].includes(t?.id))return{...map.events.find(e=>e.id==='chief'),id:t.id,title:'Náčelník'};if(map.id===8&&t?.id==='help_ernst'&&state.flags.ernstExhausted)return{...heroPosition('ernst'),id:t.id,title:'Vyčerpaný Ernst'};if(state.mapId===2&&t?.gather)return remainingTwigs()[0]||map.events.find(e=>e.id==='gather_sticks');return t?.exit?{...map.exit,id:'escape',title:'Uniknout z lesa'}:map.events.find(e=>e.id===(t?.near||t?.id));}
+function getNear(){const egg=visibleEggs().find(e=>Math.hypot(player.x-e.x,player.y-e.y)<38);if(egg)return{...egg,type:'egg',title:'Prozkoumat drobnost'};const prop=nearWorldProp();if(prop&&prop.kind!=='mushrooms')return prop;if(state.mapId===2){const twig=remainingTwigs().find(e=>Math.hypot(player.x-e.x,player.y-e.y)<44);if(twig)return{...twig,type:'twig',title:'Sebrat klacík'};const fruit=map.events.find(e=>e.id==='food');if(task()?.id!=='food'&&Math.hypot(player.x-fruit.x,player.y-fruit.y)<70)return{...fruit,type:'fruit',title:'Prozkoumat ovoce'};}if(needsCards()){const deck=deckPosition();if(Math.hypot(player.x-deck.x,player.y-deck.y)<75)return{...deck,type:'pickup',title:'Zvednout Kartářovy karty'};if(Math.hypot(player.x-map.exit.x,player.y-map.exit.y)<90)return{type:'exit',title:'Pokračovat dál'};}let result=null,dist=100;for(const o of map.obstacles){if(!closed.has(o.id))continue;const d=Math.hypot(player.x-o.x-o.width/2,player.y-o.y-o.height/2);if(d<115){result={...o,type:'obstacle',title:'Odsunout kmen · Rendel'};dist=d;}}
+const target=eventFor();if(prop&&(!target||Math.hypot(player.x-target.x,player.y-target.y)>55))return prop;if(target&&!task()?.auto&&Math.hypot(player.x-target.x,player.y-target.y)<dist)return{...target,type:'task',title:task()?.mercy?'Splnit Lolino poslední přání · Rendel':task()?.ability?'Použij schopnost':'Prozkoumat · '+(target.title||'cesta')};if(!task()&&Math.hypot(player.x-map.exit.x,player.y-map.exit.y)<90)return{type:'exit',title:'Pokračovat dál'};return result;}
+function interact(){if(!dialog&&!movableHero()){toast(state.units?.[HEROES[state.hero].id]?.mode==='working'?'Rendel zůstává u kovárny. Přiveď k němu Blue.':'Teď má hlídku '+(map.id===8?'Kartář (4).':'Ernst (3).'));return;}if(dialog){nextLine();return;}if(paused())return;const n=getNear();if(!n){toast(task()?.goal||'Najdi cestu dál na okraji lesa.');return;}if(n.type==='prop'){interactWorldProp(n);return;}if(n.type==='egg'){state.flags.easterEggs??=[];state.flags.easterEggs.push(n.id);state.journal.push({chapter:'Nalezená drobnost',text:n.log});soundscape.sfx('pickup');speak(n.lines,()=>save(),{point:n});save();return;}if(n.type==='pickup'){soundscape.sfx('pickup');beginPickup();return;}if(n.type==='twig'){collectTwig(n);return;}if(n.type==='fruit'){speak([['Ernst','Pevná slupka. V knize hledám něco podobného, ale zatím bych to nejedl.']]);return;}if(n.type==='obstacle'){if(state.hero!==1){toast('Tenhle kmen odsune Rendel. Přepni klávesou 2.');return;}closed.delete(n.id);if(n.sprite)thrownLog={...n.sprite,age:0};if(n.id==='fallen_trunk'){state.flags.campLogCleared=true;state.flags.campLogRevision=1;}soundscape.sfx('log');particles.push({x:n.x+n.width/2,y:n.y,color:'#b7905d',age:0});pulse(player.x,player.y,'#e1ba76');beep(120,.15,'triangle');toast('Rendel uvolnil cestu.');save();return;}if(n.type==='exit'){nextMap();return;}if(activeFight){toast('Nejdřív se dostaň z nebezpečí.');return;}const t=task();if(t.hero&&HEROES[state.hero].id!==t.hero){toast('Tady pomůže '+HEROES.find(h=>h.id===t.hero).name+'. Přepni postavu.');return;}if(t.ability){toast(t.ability==='ernst'?'Přepni na Ernsta (3) a rozsviť mezerníkem.':'Přepni na Kartáře (4) a mezerníkem ukaž Cestu.');return;}runTask();}
+function runTask(){const t=task();if(!t||dialog||activeFight||cinematic)return;if(t.climb){beginClimb();return;}if(t.id==='regroup'&&map.id===7&&!villageReady()){toast('Počkej, až dorazí i ostatní k náčelníkovi.');return;}if(t.examination){beginExamination(t);return;}if(t.mercy&&state.hero!==1){toast('Přepni na Rendela (2).');return;}if(t.id==='escape'&&map.id===3&&!state.flags.centipedeGone){if(player.x<1445||player.y>480){toast('Nejdřív se dostaňte přes severní most na druhý břeh.');return;}if(!allTogether())return;beginCentipedeRetreat();return;}if(t.effect==='ending'&&!allTogether())return;if(t.gather&&twigCount()<6){toast('Potřebujeme ještě '+(6-twigCount())+' klacíků. Hledej je na zemi kolem cest.');return;}if(t.id==='lay_ring'&&(!state.flags.shelterBuilt||twigCount()<6)){toast('Nejdřív postav přístřešek a nasbírej šest klacíků.');return;}if(t.sleep&&Math.hypot(player.x-map.camp.sleep.x,player.y-map.camp.sleep.y)>32){toast('Dojdi až ke vstupu do přístřešku.');return;}speak(t.lines,()=>{if(t.forge){forge.start(state.forge||null);}else if(t.turnBattle){beginBirdBattle();}else if(t.mercy){beginOffscreenFarewell(t);}else if(t.fight){activeFight=t.fight;fightTime=0;if(t.fight==='battler'){addEnemy('blade',player.x+130,player.y,6);}else{addEnemy('raptor',player.x+160,player.y,3);addEnemy('raptor',player.x-140,player.y+80,3);}hud();}else if(t.build){if(t.build==='shelter')beginConstruction(t);else{cinematic={kind:'build_ring',age:0,duration:2.4,task:t};keys.clear();}}else finishTask(t);},{vanish:state.mapId===1&&t.id==='cards',returnCards:map.id===4&&t.id==='cards_return',farewell:!!t.mercy,point:eventFor(t),taskId:t.id,escape:map.id===8});}
+function finishTask(t){effect(t.effect);if(map.id===8)state.flags.medusaGraceUntil=time+6;const key=state.mapId+':'+t.id;if(!state.completed.includes(key)){state.completed.push(key);state.journal.push({chapter:map.name,text:t.log});}state.task++;hud();save();if(t.exit)nextMap();if(task()?.gather&&twigCount()>=6)runTask();}
+function effect(name){if(applyRevisionEffect(name)||applyStageEffect(name))return;switch(name){case'fruit':state.flags.fruitExamined=true;break;case'choose_camp':state.flags.campChosen=true;break;case'build_camp':state.flags.shelterBuilt=true;break;case'build_ring':state.flags.ringBuilt=true;break;case'camp_sleep':beginSleep();break;case'vanish':state.flags.vanished=true;state.flags.deckPosition??={...map.events.find(e=>e.id==='cards')};if(state.hero===3)state.hero=0;break;case'return':state.flags.returned=true;pulse(player.x,player.y,'#c7ade0');break;case'lola':state.flags.lola=true;break;case'centipede':addEnemy('centipede',map.spawn.x+140,map.spawn.y+30);break;case'farewell':state.flags.lolaGone=true;state.flags.potions=2;break;case'grave':state.flags.grave=true;break;case'hunters':state.flags.hunters=true;break;case'delivered':state.flags.delivered=true;break;case'heal':state.hp=5;invulnerable=3;break;case'blue':state.flags.blue=true;break;case'medusa':addEnemy('medusa',map.spawn.x-100,map.spawn.y+120);break;case'slow':slow=time+10;break;case'portal':state.flags.portal=true;invulnerable=time+15;break;case'ending':beginEndingMist();break;}}
+function nextMap(){if(state.mapId===3&&!state.flags.morning){toast('Ještě se vraťte do přístřešku a dospěte do rána.');return;}if(state.mapId===2){toast('Do noční scény pokračuj ulehnutím v hotovém přístřešku.');return;}if(needsCards()){warnAboutCards();return;}if(task())return;if(!allTogether())return;if(state.mapId<8){state.mapId++;state.task=0;state.hp=Math.min(5,state.hp+1);loadMap(state.mapId);}else showEnding();}
+function beginEndingMist(){state.flags.endingPending=true;cinematic={kind:'ending_mist',age:0,duration:4.2};$('stage').classList.add('endingTransition');keys.clear();save();}
+function redFogImage(i){const key='redFog'+i;if(actors[key])return actors[key];const im=actors['fog0_'+i];if(!im)return null;const c=document.createElement('canvas');c.width=im.width;c.height=im.height;const g=c.getContext('2d');g.drawImage(im,0,0);g.globalCompositeOperation='source-atop';g.fillStyle='#b87376';g.globalAlpha=.54;g.fillRect(0,0,c.width,c.height);actors[key]=c;return c;}
+function redFogScreen(alpha=1){const w=canvas.width,h=canvas.height;ctx.save();ctx.globalAlpha=alpha;ctx.fillStyle='#925958';ctx.fillRect(0,0,w,h);for(let i=0;i<18;i++){const im=redFogImage(i%4),size=w*.72,x=(i%3)*w*.48-w*.35+Math.sin(uiTime*.16+i)*18,y=Math.floor(i/3)*h*.25-h*.25;ctx.globalAlpha=alpha*.85;if(im)ctx.drawImage(im,x,y,size,h*.7);}ctx.globalAlpha=alpha*.44;ctx.fillStyle='#a85455';ctx.fillRect(0,0,w,h);ctx.restore();}
+function endingFogGeometry(){const e=map.events.find(e=>e.id==='red_mist'),x=e.x-cam.x,y=e.y-cam.y,p=Math.min(1,(cinematic?.age||0)/4.2),ease=p*p*(3-2*p),extent=Math.max(Math.hypot(x,y),Math.hypot(canvas.width-x,y),Math.hypot(x,canvas.height-y),Math.hypot(canvas.width-x,canvas.height-y));return{x,y,p,r:100+ease*(extent+400)};}
+function drawEnding(){if(cinematic?.kind==='ending_mist'){const g=endingFogGeometry();ctx.save();const mist=ctx.createRadialGradient(g.x,g.y,0,g.x,g.y,g.r);mist.addColorStop(0,'#925958');mist.addColorStop(.72,'#925958');mist.addColorStop(1,'#92595800');ctx.fillStyle=mist;ctx.fillRect(0,0,canvas.width,canvas.height);for(let i=0;i<16;i++){const a=i*2.4,im=redFogImage(i%4),r=g.r*.6,size=160+g.p*canvas.width*.8;ctx.globalAlpha=.7;const x=g.x+Math.cos(a)*r*(i%3/3),y=g.y+Math.sin(a)*r*(i%4/4);if(im)ctx.drawImage(im,x-size/2,y-size*.32,size,size*.65);}ctx.restore();if(g.p>.87)redFogScreen(Math.min(1,(g.p-.87)/.1));return;}if(state.finished){openingView(1);ctx.save();ctx.fillStyle='#98565c88';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.globalAlpha=.72;redFogScreen(.38);ctx.restore();}}
+function drawPortalMist(e){ctx.save();for(let i=0;i<18;i++){const im=redFogImage(i%4),x=e.x+10+(i%4)*65+Math.sin(time*.4+i)*12,y=e.y-155+Math.floor(i/4)*51;if(im){ctx.globalAlpha=.85;ctx.drawImage(im,x,y,185,120);}}const g=ctx.createRadialGradient(e.x,e.y,20,e.x,e.y,240);g.addColorStop(0,'#ba555766');g.addColorStop(1,'#b85c6200');ctx.globalAlpha=1;ctx.fillStyle=g;ctx.fillRect(e.x-250,e.y-250,500,500);ctx.restore();}
+function showEnding(){endingAge=0;$('endingWord').textContent='KONEC';state.finished=true;$('stage').classList.add('ending');$('stage').classList.remove('endingTransition');save();$('ending').hidden=false;$('endStats').textContent=`${Math.floor(state.seconds/60)} min · ${state.journal.length} zápisů · ${state.cardCount} výkladů`;beep(600,.8,'sine');}
+function ability(){if(paused()||!movableHero())return;const h=HEROES[state.hero].id;if(h==='rokar'){if(time<attackCooldown)return;attackCooldown=time+.35;const [dx,dy]=vector(player.dir);arrows.push({x:player.x,y:player.y-15,dx,dy,life:1.2});state.shots++;soundscape.sfx('bow');}
+else if(h==='rendel'){const n=getNear();if(task()?.mercy&&n?.type==='task'){runTask();return;}if(n?.type==='obstacle'){interact();return;}if(time<attackCooldown)return;attackCooldown=time+.7;pulse(player.x,player.y-15,'#e4b46b');enemies.forEach(e=>{if(Math.hypot(e.x-player.x,e.y-player.y)<85&&e.kind!=='centipede'&&e.kind!=='medusa'){e.hp-=2;e.stun=time+.7;}});soundscape.sfx('punch');}
+else if(h==='ernst'){light=!light;const pos=heroPosition('ernst');pulse(pos.x,pos.y-24,'#ffe7a4');beep(light?700:300,.2);if(task()?.ability==='ernst'&&light)runTask();}
+else{if(time<cardCooldown){toast('Karty se uklidňují. Další výklad za '+Math.ceil(cardCooldown-time)+' s.');return;}chooseCard('path');}}
+function chooseCard(kind){if(kind!=='path'||paused()||HEROES[state.hero].id!=='kartar'||time<cardCooldown)return;const target=hintTarget();if(!target)return;cardCooldown=time+12;state.cardCount++;const origin={...heroPosition('kartar')};const route=pathTo(origin.x,origin.y,target.x,target.y);const points=[{x:origin.x,y:origin.y-24}];let length=0;for(const p of route.length?route:[target]){const next={x:p.x,y:p.y-24},prev=points[points.length-1],d=Math.hypot(next.x-prev.x,next.y-prev.y);if(length+d>190){const f=(190-length)/d;points.push({x:prev.x+(next.x-prev.x)*f,y:prev.y+(next.y-prev.y)*f});length=190;break;}points.push(next);length+=d;}pathCard={origin,points,length,age:0,duration:5,mapId:map.id};pulse(origin.x,origin.y,'#c6a9ec');beep(520,.3,'triangle');toast('Karta ukazuje Cestu.');const t=task(),e=eventFor();if(t?.ability==='path'&&e&&Math.hypot(player.x-e.x,player.y-e.y)<115)runTask();else if(t?.ability==='path')toast('Cestu ukaž u označeného místa.');focus();}
+function pathCardPoint(distance){const points=pathCard.points;for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i],d=Math.hypot(b.x-a.x,b.y-a.y);if(distance<=d||i===points.length-1){const f=d?Math.min(1,distance/d):0;return{x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f,angle:Math.atan2(b.y-a.y,b.x-a.x)+Math.PI/2};}distance-=d;}return{...points[0],angle:0};}
+function drawPathCard(){if(!pathCard||pathCard.mapId!==map.id)return;const p=pathCardPoint(Math.min(pathCard.length,pathCard.age*180)),alpha=Math.min(1,(pathCard.duration-pathCard.age)*2);ctx.save();ctx.translate(-Math.round(cam.x),-Math.round(cam.y));for(let i=1;i<=5;i++){const tail=pathCardPoint(Math.max(0,Math.min(pathCard.length,pathCard.age*180)-i*9));ctx.globalAlpha=alpha*(1-i/6)*.5;ctx.fillStyle='#ddc38e';ctx.fillRect(tail.x-1,tail.y-1,3,3);}drawCard(p.x,p.y-Math.sin(pathCard.age*4)*2,p.angle,alpha);ctx.restore();}
+
+
+function twigCount(){return (state.flags.twigs||[]).length;}
+function remainingTwigs(){return state.mapId===2&&twigCount()<6?(map.twigs||[]).filter(t=>!(state.flags.twigs||[]).includes(t.id)):[];}
+function collectTwig(twig){state.flags.twigs??=[];if(state.flags.twigs.includes(twig.id))return;state.flags.twigs.push(twig.id);soundscape.sfx('twig');hud();save();toast('Klacíky: '+Math.min(6,twigCount())+' / 6');if(task()?.gather&&twigCount()>=6)runTask();}
+function beginSleep(reason='night'){$('stage').classList.add('sleeping');cinematic={kind:'camp_sleep',reason,age:0,duration:3.6};state.flags.campSleeping=reason==='morning'?'morning':true;keys.clear();}
+function worldPoint(x,y,color='#c5cfa5'){ctx.save();ctx.globalAlpha=.7;ctx.strokeStyle=color;ctx.beginPath();ctx.ellipse(x,y+3,11,5,0,0,7);ctx.stroke();ctx.fillStyle=color;ctx.fillRect(x-2,y-18,4,4);ctx.restore();}
+function drawTwig(x,y,angle=0){ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.strokeStyle='#352a20';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(-10,6);ctx.lineTo(9,-5);ctx.stroke();ctx.strokeStyle='#bc9968';ctx.lineWidth=2;ctx.stroke();ctx.beginPath();ctx.moveTo(1,0);ctx.lineTo(0,-7);ctx.stroke();ctx.restore();}
+function drawFruit(x,y){for(let i=0;i<5;i++){const px=x+(i%3)*16-14,py=y+Math.floor(i/3)*14;ctx.fillStyle='#153f3d';ctx.fillRect(px-9,py-10,18,18);ctx.fillStyle='#59856a';ctx.fillRect(px-7,py-9,14,15);ctx.fillStyle='#b798bf';ctx.fillRect(px-5,py-6,9,10);ctx.fillStyle='#e2b2cf';ctx.fillRect(px-3,py-5,3,4);ctx.fillStyle='#bfd697';ctx.fillRect(px-1,py-13,2,6);}}
+function drawCampWorld(entities){
+ if(![2,3].includes(state.mapId))return;const c=map.camp;
+ if(state.mapId===2){const fruit=map.events.find(e=>e.id==='food');drawFruit(fruit.x,fruit.y);worldPoint(fruit.x,fruit.y);for(const twig of remainingTwigs()){drawTwig(twig.x,twig.y);worldPoint(twig.x,twig.y,'#c7b98c');}}
+ const log=actors['camp_log'];if(log)ctx.drawImage(log,c.x-64,c.y-92,128,64);
+ const building=cinematic?.kind==='build_shelter';
+ if(state.flags.shelterBuilt||building&&cinematic.age>=1.6){entities.push({y:c.y-32,draw:()=>{const im=actors.camp_shelter;if(im){ctx.save();if(state.flags.shelterDamaged){ctx.beginPath();ctx.rect(c.x-70,c.y-160,140,140);ctx.arc(c.x+49,c.y-93,24,0,Math.PI*2);ctx.arc(c.x+17,c.y-137,13,0,Math.PI*2);ctx.clip('evenodd');}ctx.drawImage(im,c.x-60,c.y-152,120,120);ctx.restore();}}});}
+ if(building)entities.push({y:c.y+45,draw:()=>drawConstruction(cinematic)});
+ if(state.flags.ringBuilt||cinematic?.kind==='build_ring'){const p=cinematic?.kind==='build_ring'?Math.min(1,cinematic.age/cinematic.duration):1;for(let i=0;i<Math.ceil(6*p);i++){const a=i*Math.PI/3;drawTwig(c.x+Math.cos(a)*110,c.y-36+Math.sin(a)*82,a+Math.PI/2);}}
+ if(map.id===3&&state.flags.watchTreePosition&&actors.watch_tree){const p=state.flags.watchTreePosition;entities.push({y:p.y+20,draw:()=>ctx.drawImage(actors.watch_tree,p.x-55,p.y-140,144,160)});}if(state.mapId===2)worldPoint(c.x,c.y,'#d7c792');
+}
+function beginConstruction(t){state.flags.shelterConstruction=true;const original={...heroPosition('rendel')};cinematic={kind:'build_shelter',age:0,duration:8.6,task:t,original};keys.clear();save();}
+function constructionPose(){const t=cinematic?.kind==='build_shelter'?cinematic.age:0,c=map.camp;return{helmet:t<6.2,tarp:t<.8?0:t<1.6?(t-.8)/.8:t<7.2?1:Math.max(0,1-(t-7.2)/1.1),barriers:t<.8?0:t<1.6?(t-.8)/.8:t<5.4?1:Math.max(0,1-(t-5.4)/.8),workerHidden:t>=1.6&&t<4.6,x:t<.8?cinematic.original.x+(c.x+74-cinematic.original.x)*t/.8:c.x+74,y:t<.8?cinematic.original.y+(c.y+12-cinematic.original.y)*t/.8:c.y+12};}
+function drawHelmet(x,y,angle=0){ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.fillStyle='#6b5118';ctx.fillRect(-12,-2,25,5);ctx.fillStyle='#f6cc31';ctx.fillRect(-10,-10,20,10);ctx.fillRect(-6,-14,12,5);ctx.fillStyle='#ffe772';ctx.fillRect(-2,-14,4,13);ctx.fillRect(-14,-2,29,4);ctx.restore();}
+function drawConstruction(c){const t=c.age,p=constructionPose(),camp=map.camp;if(!p.workerHidden){actor('rendel','down',p.x,p.y,49,Math.sin(t*7));if(p.helmet)drawHelmet(p.x,p.y-47);}if(p.tarp>0){const height=132*p.tarp;ctx.fillStyle='#554e3e';ctx.fillRect(camp.x-73,camp.y-156,4,142);ctx.fillRect(camp.x+70,camp.y-156,4,142);ctx.fillStyle='#354e64';ctx.fillRect(camp.x-72,camp.y-23-height,144,height);ctx.fillStyle='#597486';ctx.fillRect(camp.x-72,camp.y-23-height,144,6);ctx.fillStyle='#2c4055';for(let i=0;i<6;i++)ctx.fillRect(camp.x-60+i*24,camp.y-20-height,3,height-3);if(t>1.8&&t<4.6){ctx.fillStyle='#203440';const x=camp.x+Math.sin(t*11)*11;ctx.fillRect(x-8,camp.y-73,17,40);ctx.fillRect(x-4,camp.y-88,10,15);ctx.save();ctx.translate(x+8,camp.y-72);ctx.rotate(Math.sin(t*14)*.9);ctx.fillStyle='#b2a581';ctx.fillRect(0,-29,3,29);ctx.fillStyle='#bfc0a7';ctx.fillRect(-5,-33,14,7);ctx.restore();}}if(p.barriers>0){for(let i=0;i<3;i++){if(p.barriers<(i+1)/4)continue;const x=camp.x-78+i*58,y=camp.y+8;ctx.fillStyle='#d5bc8e';ctx.fillRect(x,y-8,4,30);ctx.fillRect(x+48,y-8,4,30);ctx.fillStyle='#ebcc61';ctx.fillRect(x-3,y-10,59,12);ctx.save();ctx.beginPath();ctx.rect(x-3,y-10,59,12);ctx.clip();ctx.fillStyle='#332f24';for(let j=0;j<4;j++){ctx.beginPath();ctx.moveTo(x-3+j*20,y-10);ctx.lineTo(x+7+j*20,y-10);ctx.lineTo(x+19+j*20,y+2);ctx.lineTo(x+9+j*20,y+2);ctx.fill();}ctx.restore();}}if(t>=6.2&&t<7.5){const q=Math.min(1,(t-6.2)/1.1);drawHelmet(p.x+q*175,p.y-47-q*70-Math.sin(q*Math.PI)*62,q*10);} }
+function drawSleepTransition(){if(cinematic?.kind!=='camp_sleep')return;const p=cinematic.age/cinematic.duration;ctx.save();ctx.fillStyle='rgba(0,0,0,'+Math.min(1,p/.28)+')';ctx.fillRect(0,0,canvas.width,canvas.height);if(p>.3){ctx.globalAlpha=Math.min(1,(p-.3)/.15);ctx.fillStyle='#eee7cf';ctx.font='24px Georgia';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(cinematic.reason==='morning'?'Ráno':'O 3h později',canvas.width/2,canvas.height/2);}ctx.restore();}
+
+// Story staging keeps positions independent of the selected hero.
+function migrateChapterRevision(){
+ if(state.flags.chapterRevision===2)return;
+ if(map.id===4&&state.task>=2){state.task=2;state.flags.lola=true;state.flags.lolaLanguage=true;state.flags.interpreters=['rokar','kartar'];state.flags.lolaTrusted=false;state.npcMap=0;}if(map.id===5){state.task=state.flags.grave?2:0;if(!state.flags.grave){state.flags.lolaGone=false;state.flags.lolaWeak=false;state.flags.lolaDeathPosition=null;}}
+ if(map.id===6&&state.flags.hunters&&!state.battle)state.task=1;
+ if(map.id>=5){state.flags.lolaTrusted=true;state.flags.lolaLanguage=true;}
+ state.flags.chapterRevision=2;
+}
+function migrateVillage(){if(map.id!==7||state.flags.villageRevision===1)return;state.flags.villageRevision=1;if(state.completed.includes('7:forge'))state.flags.forgedNails=3;if(state.completed.includes('7:doctor')){state.flags.examinationComplete=true;state.flags.doctorReported=true;}if(state.completed.includes('7:chief'))state.flags.villageSplit=true;const next=STORY[7].tasks.findIndex(t=>!state.completed.includes('7:'+t.id));state.task=next<0?STORY[7].tasks.length:next;state.unitMap=0;state.npcMap=0;}
+function branchHero(){if(map?.id===7&&state.flags.villageSplit&&!state.flags.regrouped){const id=task()?.id;return id==='forge'?1:id==='doctor'?2:['blue','regroup'].includes(id)?0:null;}if(map?.id===8&&state.flags.finalAwake&&!state.finished)return 0;return null;}
+function forceHero(i){const old=HEROES[state.hero]?.id;if(state.units?.[old])Object.assign(state.units[old],player);const p=heroPosition(HEROES[i].id);state.hero=i;Object.assign(player,{x:p.x,y:p.y,dir:p.dir||'down'});trail=[];hud();cam={x:player.x-canvas.width/2,y:player.y-canvas.height/2};}
+function beginBranchCut(next){state.flags.branchCutPending=next;cinematic={kind:'branch_cut',next,age:0,duration:3.8,switched:false};keys.clear();save();}
+function beginVillageDepartures(){state.flags.villageDeparturesPending=true;forceHero(1);cinematic={kind:'village_departures',age:0,duration:3.6};keys.clear();save();}
+function beginNightNarration(){state.flags.nightNarration=true;$('stage').classList.add('nightNarration');speak(STORY[8].intro,()=>{state.flags.nightNarration=false;state.flags.nightNarrated=true;$('stage').classList.remove('nightNarration');forceHero(3);save();},{nightArrival:true});}
+function drawStoryCuts(){if(state.flags.nightNarration){ctx.fillStyle='#050909';ctx.fillRect(0,0,canvas.width,canvas.height);}if(cinematic?.kind==='branch_cut'){const p=cinematic.age/cinematic.duration,alpha=Math.min(1,p/.25,(1-p)/.25);ctx.save();ctx.fillStyle='rgba(3,10,9,'+alpha+')';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.globalAlpha=alpha;ctx.textAlign='center';ctx.fillStyle='#d5ccad';ctx.font='22px Georgia';ctx.fillText(cinematic.next==='doctor'?'Ernst a Kartář · U léčitele':'Rokar · Pod vesnicí',canvas.width/2,canvas.height/2);ctx.restore();}}
+function villageGoal(id){const e=map.events.find(e=>e.id===id);return nearestFree(e.x+(id==='chief'?-50:0),e.y+45);}
+function sendUnit(id,mode,target){const u=state.units[id];if(!u)return;Object.assign(u,{mode,goal:nearestFree(target.x,target.y),path:[],repath:0});}
+function sendToChief(id){const p=villageGoal('chief'),i=HEROES.findIndex(h=>h.id===id);sendUnit(id,'go_chief',{x:p.x-30+i*29,y:p.y+25});}
+function splitVillage(animate=false){state.flags.villageSequenceRevision=1;state.flags.sequentialVillage=true;state.flags.villageSplit=true;state.flags.delivered=true;const f=villageGoal('forge'),d=villageGoal('doctor');sendUnit('rendel',state.flags.forgedNails===3?'go_chief':'go_forge',state.flags.forgedNails===3?villageGoal('chief'):f);for(const [i,id] of ['ernst','kartar'].entries())sendUnit(id,state.flags.examinationComplete?'go_chief':'go_doctor',state.flags.examinationComplete?villageGoal('chief'):{x:d.x+i*30,y:d.y});sendUnit('rokar','go_blue',villageGoal('blue'));party();if(animate)beginVillageDepartures();}
+function villageReady(){const c=map.events.find(e=>e.id==='chief');return state.flags.forgedNails===3&&state.flags.examinationComplete&&state.flags.doctorReported&&state.flags.blue&&HEROES.every(h=>Math.hypot(heroPosition(h.id).x-c.x,heroPosition(h.id).y-c.y)<190)&&Math.hypot(state.npcs.blue.x-player.x,state.npcs.blue.y-player.y)<230;}
+function completeForge(){state.forge=null;state.flags.forgedNails=3;state.flags.forgeFarewellPending=true;save();speak([['Rendel','Tři hřebíky. Rovný. To už je skoro na vlastní cech.'],['Kovář','Nejdřív mi vrať kladivo, mistře.']],()=>{state.flags.forgeFarewellPending=false;sendToChief('rendel');if(task()?.id==='forge')finishTask(task());beginBranchCut('doctor');save();},{point:heroPosition('rendel')});hud();focus();}
+function beginExamination(t){if(cinematic)return;state.flags.examPending=true;state.flags.examScreen=true;state.flags.examClothes=false;state.flags.examBehind=false;const d=map.events.find(e=>e.id==='doctor');state.flags.examPosition={x:d.x,y:d.y+60};setUnit('ernst','stationed',d.x-30,d.y+125);setUnit('kartar','stationed',d.x+35,d.y+125);cinematic={kind:'medical_setup',age:0,duration:1.2,task:t};keys.clear();save();}
+function beginMedicalEntry(){$('nextLine').disabled=true;state.flags.examBehind=true;cinematic={kind:'medical_enter',age:0,duration:1.3};soundscape.sfx('cloth_open');for(const id of ['ernst','kartar'])state.units[id].mode='walk_screen';keys.clear();save();}
+function dressPatients(t){soundscape.sfx('cloth_remove');state.flags.examDressing=true;cinematic={kind:'medical_dress',age:0,duration:2.4,task:t};keys.clear();save();}
+function reportToChief(t){state.flags.examScreen=false;state.flags.examDressing=false;state.flags.examinationComplete=true;sendToChief('ernst');sendToChief('kartar');const e=villageGoal('chief');cinematic={kind:'medical_report',age:0,duration:4.5,task:t,target:nearestFree(e.x+75,e.y-25)};state.flags.reportPending=true;save();}
+function finishMedicalReport(t){state.flags.reportPending=false;state.flags.doctorReported=true;state.flags.examPending=false;state.hp=5;speak([['Léčitel','Jsou uštknutí. Jejich těla nákaze odolávají jinak, ale medúza je podle označení stále najde.'],['Náčelník','Rozumím. Až budou zase všichni, promluvím s nimi.']],()=>{finishTask(t);beginBranchCut('blue');save();},{point:state.npcs.chief});}
+function drawMedicalScreen(entities){if(map.id!==7||!state.flags.examScreen)return;const p=state.flags.examPosition||{x:896,y:668};entities.push({y:p.y+40,draw:()=>{ctx.fillStyle='#705d41';ctx.fillRect(p.x-64,p.y-100,4,125);ctx.fillRect(p.x+60,p.y-100,4,125);ctx.fillStyle='#d3c4a0';ctx.fillRect(p.x-62,p.y-94,124,111);ctx.fillStyle='#a89b7b';for(let i=0;i<7;i++)ctx.fillRect(p.x-58+i*18,p.y-90,3,106);ctx.fillStyle='#4b4d40';ctx.fillRect(p.x-64,p.y-100,128,5);const dressed=state.flags.examDressing&&cinematic?.age>1.2;if(!dressed&&state.flags.examClothes){for(const [i,color] of ['#ded1ab','#53455f'].entries()){const x=p.x-35+i*65;ctx.fillStyle=color;ctx.fillRect(x-13,p.y-110,26,34);ctx.fillRect(x-21,p.y-106,12,16);ctx.fillRect(x+10,p.y-106,12,16);ctx.fillStyle='#a18a62';ctx.fillRect(x-14,p.y-91,28,4);}}}});}
+function drawBlue(n){actor('blue',n.dir||'left',n.x,n.y,34,n.walk||0);}
+function beginEscapeHelp(t){state.flags.ernstExhausted=true;state.flags.ernstExhaustedPosition={...heroPosition('ernst')};state.units.ernst.mode='waiting';speak(t.lines,()=>finishTask(t),{taskId:t.id,point:heroPosition('ernst'),escape:true});save();}
+function automaticTriggers(){
+ if(paused())return;let t=task();if(!t)return;if(map.id===8){if(t.id==='wake'){runTask();return;}const e=map.events.find(e=>e.id===t.id);if(e&&Math.hypot(player.x-e.x,player.y-e.y)<170){if(t.id==='help_ernst'&&!state.flags.ernstSupported){beginEscapeHelp(t);return;}runTask();}return;}
+ if(map.id===1&&!state.flags.vanished&&player.x>=map.events.find(e=>e.id==='cards').x-32){if(state.task===0)finishTask(t);if(task()?.id==='cards')runTask();return;}
+ if(map.id===5&&t.id==='lola_last'){runTask();return;}
+ if(map.id===4&&t.id==='follow_lola'){const l=state.npcs.lola,p=map.streamCamp;if(Math.hypot(l.x-p.x,l.y-p.y)<35&&Math.hypot(player.x-l.x,player.y-l.y)<115)runTask();return;}
+ if(map.id===4&&t.id==='stream_talk'){runTask();return;}
+ if(t.auto){const e=eventFor(t);if(e&&Math.hypot(player.x-e.x,player.y-e.y)<90)runTask();}
+}
+function applyRevisionEffect(name){switch(name){
+ case'lola_guide':state.flags.lola=true;state.flags.interpreters=['rokar','kartar'];state.flags.lolaLanguage=true;state.npcs.lola.mode='lead';state.npcs.lola.goal={...map.streamCamp};return true;
+ case'sit_stream':{const l=state.npcs.lola;Object.assign(l,map.streamCamp,{mode:'seated',dir:'down'});state.flags.streamSeated=true;for(const [i,h] of HEROES.entries()){const a=Math.PI*.15+i*Math.PI*.48;setUnit(h.id,'seated',l.x+Math.cos(a)*60,l.y+Math.sin(a)*45);}return true;}
+ case'lola_trust':state.flags.lolaTrusted=true;state.flags.streamSeated=false;releaseParty();state.npcs.lola.mode='lead';state.npcs.lola.goal={...map.exit};return true;
+ case'lola_items':state.flags.lolaItems=true;state.flags.potions=Math.max(2,state.flags.potions||0);state.flags.lolaWeak=true;return true;
+ default:return false;
+}}
+function prepareLolaKneel(){if(map.id!==5||state.flags.grave)return;const l=state.npcs.lola;Object.assign(l,nearestFree(map.spawn.x+64,map.spawn.y),{mode:'kneeling',dir:'down'});state.flags.lolaWeak=true;}
+function beginOffscreenFarewell(t){state.flags.lolaMachete=true;$('stage').classList.add('farewell');state.flags.mercyPending=true;const l=state.npcs.lola;cinematic={kind:'farewell_offscreen',age:0,duration:8.8,task:t,origin:{x:l.x,y:l.y},graveReady:!!state.flags.grave};keys.clear();save();}
+function prepareGrave(c){const p=map.memorial||nearestFree(176,304);state.flags.lolaGravePosition={...p};state.flags.lolaGone=true;state.flags.grave=true;state.flags.lolaDeathPosition={...c.origin};if(state.npcs.lola)state.npcs.lola.mode='hidden';for(const [i,h] of HEROES.entries())setUnit(h.id,h.id==='rokar'?'kneeling':'waiting',h.id==='rokar'?p.x+12:p.x+110+i*25,h.id==='rokar'?p.y+35:p.y+110);c.graveReady=true;save();}
+function updateRevisionCinematic(c){if(c.kind==='farewell_offscreen'&&c.age>=2.8&&!state.flags.mercyStrikePlayed){state.flags.mercyStrikePlayed=true;soundscape.sfx('machete');save();}if(c.kind==='farewell_offscreen'&&c.age>=4.8&&!c.graveReady)prepareGrave(c);}
+function finishRevisionCinematic(c){if(c.kind!=='farewell_offscreen')return false;$('stage').classList.remove('farewell');if(!c.graveReady)prepareGrave(c);state.flags.mercyPending=false;releaseParty();finishTask(c.task);save();return true;}
+function revisionCamera(){if(cinematic?.kind!=='farewell_offscreen')return null;const c=cinematic,up=c.age<2.3?c.age/2.3:c.age<5.7?1:Math.max(0,1-(c.age-5.7)/2);return{x:c.origin.x,y:c.origin.y-430*up};}
+function drawOffscreenFarewell(){if(cinematic?.kind!=='farewell_offscreen')return;const c=cinematic,t=c.age,w=canvas.width,h=canvas.height,alpha=t<2?Math.min(1,t/1.6):t<5.7?1:Math.max(0,1-(t-5.7)/1.8);if(alpha>0){ctx.save();ctx.globalAlpha=alpha;ctx.fillStyle='#153e31';ctx.fillRect(0,0,w,h);const tree=actors.watch_tree;for(let i=0;i<16;i++){const x=(i*173)%Math.ceil(w+180)-90,y=Math.floor(i/5)*h*.4-80+(i%2)*30;if(tree)ctx.drawImage(tree,x,y,220,245);}if(t>=2.8){ctx.strokeStyle='#071c1b';ctx.lineWidth=2;for(let i=0;i<13;i++){const q=Math.min(1,(t-2.8)/2.7),x=w*.32+i*17+Math.sin(i*2.7)*70+q*(i%2?70:-50),y=h*.8-q*(h+100)-i*8,flap=Math.sin(t*16+i)*5;ctx.beginPath();ctx.moveTo(x-9,y+flap);ctx.lineTo(x,y+5);ctx.lineTo(x+9,y+flap);ctx.stroke();}}ctx.restore();}}
+function drawEarthGrave(p){ctx.save();ctx.translate(Math.round(p.x),Math.round(p.y));ctx.fillStyle='#182a2466';ctx.fillRect(-18,1,37,8);ctx.fillStyle='#3d5148';ctx.fillRect(-18,-5,36,11);ctx.fillStyle='#708477';ctx.fillRect(-18,-7,34,8);ctx.fillStyle='#94a394';ctx.fillRect(-15,-8,29,3);ctx.fillStyle='#3c5046';ctx.fillRect(-10,-31,24,25);ctx.fillRect(-6,-35,16,5);ctx.fillStyle='#829887';ctx.fillRect(-10,-29,20,22);ctx.fillRect(-7,-33,14,5);ctx.fillStyle='#a1b29d';ctx.fillRect(-8,-28,2,18);ctx.fillRect(-5,-33,9,2);ctx.fillStyle='#43574b';ctx.fillRect(2,-32,2,6);ctx.fillRect(4,-27,2,3);ctx.fillStyle='#c2c8a9';ctx.font='5px Georgia';ctx.textAlign='center';ctx.fillText('LOLA',0,-15);ctx.restore();}
+function beginBirdBattle(){activeFight='bird_turns';keys.clear();battle.start(state.battle||null);hud();}
+function completeBirdBattle(result){state.battle=null;state.flags.birdRescued=true;state.flags.birdBattleResult=result;state.hp=1;activeFight=null;enemies=[];state.flags.hunters=true;state.flags.hunterArrivalPending=true;const spot=nearestFree(player.x+110,player.y-55);state.flags.preyPosition=spot;state.npcs.prey={...spot,kind:'blue',mode:'fallen',dir:'left'};spawnHunters(true);hud();beginHunterArrival();save();}
+function beginHunterArrival(){state.flags.hunterArrivalPending=true;const targets={};for(let i=0;i<3;i++){const id='hunter'+i;targets[id]=nearestFree(player.x+40+i*34,player.y-50+i*25);}cinematic={kind:'hunters_arrive',age:0,duration:3.6,targets};keys.clear();save();}
+function beginBirdPickup(){const prey=state.npcs.prey;if(!prey)return;state.flags.birdPickupPending=true;cinematic={kind:'carry_bird',age:0,duration:2.7,targets:{hunter1:nearestFree(prey.x-35,prey.y+10),hunter2:nearestFree(prey.x+35,prey.y+10)}};keys.clear();save();}
+function syncCarriers(){const p=state.npcs.prey;if(!p||p.mode!=='carried')return;for(const [i,id] of ['hunter1','hunter2'].entries()){const n=state.npcs[id];if(n)Object.assign(n,{x:p.x+(i?32:-32),y:p.y+7,dir:p.dir||'up',mode:'carrying',walk:p.walk||0});}}
+function drawPrey(n,lift=0){ctx.save();ctx.translate(n.x,n.y-12-lift);ctx.rotate(-Math.PI/2);actor('blue','left',0,33,96,0,1);ctx.restore();}
+function beginClimb(){if(state.flags.climbComplete){if(task()?.id==='rope')finishTask(task());return;}keys.clear();ladder.start(state.ladder||null);save();}
+function completeClimb(){state.ladder=null;state.flags.climbComplete=true;const rope=map.events.find(e=>e.id==='rope'),landing=nearestFree(rope.x,rope.y-185);HEROES.forEach((h,i)=>{if(availableHero(h.id))setUnit(h.id,'follow',landing.x+(i%2)*30,landing.y+Math.floor(i/2)*30);});trail=[];for(let i=0;i<3;i++)Object.assign(state.npcs['hunter'+i]||{},nearestFree(landing.x+70+i*22,landing.y+40),{mode:'wait'});if(state.npcs.prey){Object.assign(state.npcs.prey,nearestFree(landing.x+110,landing.y+60),{mode:'deposited'});state.flags.preyDelivered=true;}if(task()?.id==='rope')finishTask(task());cam={x:player.x-canvas.width/2,y:player.y-canvas.height/2};hud();save();toast('Všech pět špriclí! Celá družina je nahoře.');focus();}
+
+function availableHero(id){return !(id==='kartar'&&state.flags.vanished&&!state.flags.returned);}
+function movableHero(id=HEROES[state.hero].id){if(map?.id===8&&id==='ernst'&&state.flags.ernstExhausted)return false;return !['sleeping','working','absent'].includes(state.units?.[id]?.mode);}
+function unitPosition(id){if(id===HEROES[state.hero].id)return{...player};return state.units?.[id]||{...player};}
+function setUnit(id,mode,x,y){const p=nearestFree(x,y);state.units[id]={...p,dir:'down',walk:0,mode,path:[],repath:0};if(id===HEROES[state.hero].id){player.x=p.x;player.y=p.y;}}
+function initializeStaging(restore){
+ if(!restore||state.unitMap!==map.id||!state.units){state.units={};state.unitMap=map.id;HEROES.forEach((h,i)=>{const p=nearestFree(player.x-i*35,player.y);state.units[h.id]={...p,dir:'down',walk:0,mode:availableHero(h.id)?'follow':'absent',path:[],repath:0};});state.units[HEROES[state.hero].id]={...player,mode:availableHero(HEROES[state.hero].id)?'follow':'absent',path:[],repath:0};}
+ if(map.id===3&&!state.flags.nightAwake){setUnit('rokar','sleeping',map.camp.x-22,map.camp.y-16);setUnit('rendel','sleeping',map.camp.x+23,map.camp.y-16);if(!restore)setUnit('ernst','guard',map.camp.x+80,map.camp.y+16);}
+ if(map.id===8&&!state.flags.finalAwake){setUnit('rokar','sleeping',map.spawn.x-15,map.spawn.y-10);setUnit('rendel','sleeping',map.spawn.x+18,map.spawn.y-10);setUnit('ernst','sleeping',map.spawn.x-45,map.spawn.y+8);if(!restore)setUnit('kartar','guard',map.spawn.x+50,map.spawn.y+8);}
+ if(map.id===8&&state.flags.ernstSupported)state.units.ernst.mode='supported';else if(map.id===8&&state.flags.ernstExhausted){const e=state.flags.ernstExhaustedPosition||heroPosition('ernst');setUnit('ernst','waiting',e.x,e.y);}if(map.id===7&&!state.flags.villageSplit&&state.flags.rendelWorking&&!state.flags.regrouped){const e=map.events.find(e=>e.id==='forge');setUnit('rendel','working',e.x,e.y);}
+ if(!restore||state.npcMap!==map.id){state.npcs={};state.npcMap=map.id;
+  if([4,5].includes(map.id)){const e=map.events.find(e=>e.id===(map.id===4?'lola':'lola_last'));state.npcs.lola={...nearestFree(map.id===4?e.x:player.x-65,map.id===4?e.y:player.y),kind:'lola',mode:map.id===4?(state.flags.lola?'lead':'wait'):'kneeling',dir:'down'};if(map.id===4&&state.flags.lola)state.npcs.lola.goal=state.flags.lolaTrusted?{...map.exit}:{...map.streamCamp};if(map.id===5&&state.flags.lolaGone)Object.assign(state.npcs.lola,state.flags.lolaDeathPosition||e,{mode:'dead'});}
+  if(map.id===6&&state.flags.hunters){spawnHunters();state.npcs.prey={...(state.flags.preyPosition||nearestFree(player.x+100,player.y-40)),kind:'blue',mode:state.flags.birdCarried?'carried':'fallen',dir:'up'};if(state.flags.huntersEscort){state.npcs.hunter0.mode='lead';state.npcs.hunter1.mode=state.npcs.hunter2.mode='carrying';syncCarriers();}}
+  if(map.id===7){for(const [id,kind] of [['chief','blade'],['doctor','rifle'],['forge','blade']]){const e=map.events.find(e=>e.id===id);state.npcs[id]={...nearestFree(e.x+35,e.y),kind,mode:'wait',dir:'down'};}const rope=map.events.find(e=>e.id==='rope');for(let i=0;i<3;i++)state.npcs['hunter'+i]={...nearestFree(rope.x+65+i*30,rope.y+70),kind:i===1?'blade':'rifle',mode:'wait',dir:'up'};}
+  if(map.id===7&&state.flags.birdCarried){state.npcs.prey={...nearestFree(player.x+80,player.y+20),kind:'blue',mode:state.flags.climbComplete?'deposited':'carried',dir:'up'};if(!state.flags.climbComplete){state.npcs.hunter0.mode='follow';syncCarriers();}}
+  if(state.flags.blue){state.npcs.blue={...nearestFree(player.x-100,player.y),kind:'blue',mode:'follow',dir:'right'};}else if(map.id===7){const e=map.events.find(e=>e.id==='blue');state.npcs.blue={x:e.x,y:e.y,kind:'blue',mode:'wait',dir:'left'};}
+ }
+ if(map.id===7&&state.flags.villageSplit&&!state.flags.regrouped&&(!restore||!Object.values(state.units).some(u=>['go_forge','go_doctor','go_chief','go_blue','stationed','examining','waiting_chief'].includes(u.mode))))splitVillage();
+ if(map.id===6&&state.flags.birdRescued&&!state.npcs.prey)state.npcs.prey={...(state.flags.preyPosition||nearestFree(player.x+100,player.y-40)),kind:'blue',mode:state.flags.birdCarried?'carried':'fallen',dir:'left'};
+ if(map.id===3&&(state.task===1||state.flags.centipedeSeen&&!state.flags.nightAwake)&&!state.flags.centipedeGone&&!enemies.some(e=>e.kind==='centipede'))spawnPeekingCentipede();
+ if(map.id===3&&state.flags.nightAwake&&!state.flags.centipedeGone&&state.task>=2&&!enemies.some(e=>e.kind==='centipede')){addEnemy('centipede',player.x-180,player.y+100);enemies.at(-1).mode='chase';}
+}
+function releaseParty(){for(const h of HEROES)if(availableHero(h.id)&&state.units[h.id])state.units[h.id].mode='follow';}
+function moveEntity(e,target,dt,speed=180){
+ const d=Math.hypot(target.x-e.x,target.y-e.y);if(d<16)return;e.repath=(e.repath||0)-dt;if(e.repath<=0){e.path=pathTo(e.x,e.y,target.x,target.y);e.repath=.7;}const p=e.path?.[0]||target;let dx=p.x-e.x,dy=p.y-e.y,n=Math.hypot(dx,dy);if(n<9&&e.path?.length){e.path.shift();return;}if(n<1)return;dx/=n;dy/=n;const step=Math.min(speed*dt,n);if(!blocked(e.x+dx*step,e.y))e.x+=dx*step;if(!blocked(e.x,e.y+dy*step))e.y+=dy*step;e.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up');e.walk=(e.walk||0)+dt*12;
+}
+function updateStaging(dt){
+ const active=HEROES[state.hero].id;if(state.units?.[active])Object.assign(state.units[active],{x:player.x,y:player.y,dir:player.dir,walk:player.walk});
+ let j=0;for(const h of HEROES){const u=state.units?.[h.id];if(!u||h.id===active||!availableHero(h.id))continue;if(['go_forge','go_doctor','go_chief','go_blue'].includes(u.mode)){moveEntity(u,u.goal||villageGoal(u.mode==='go_forge'?'forge':u.mode==='go_doctor'?'doctor':u.mode==='go_blue'?'blue':'chief'),dt,175);if(Math.hypot(u.x-u.goal.x,u.y-u.goal.y)<20)u.mode=u.mode==='go_chief'?'waiting_chief':'stationed';}else if(u.mode==='follow'){const p=trail[Math.min(trail.length-1,8+j*7)]||nearestFree(player.x-35*(j+1),player.y+15);moveEntity(u,p,dt);j++;}else if(u.mode==='supported'){const r=heroPosition('rendel');moveEntity(u,nearestFree(r.x-18,r.y+6),dt,165);}}
+ for(const [id,npc] of Object.entries(state.npcs||{})){if(id==='prey'||npc.mode==='carrying')continue;if(npc.mode==='follow'){let target=trail[Math.min(trail.length-1,id==='blue'?35:id.startsWith('hunter')?27+Number(id.slice(-1))*7:25)]||nearestFree(player.x-80-(id.startsWith('hunter')?Number(id.slice(-1))*30:15),player.y+20);moveEntity(npc,target,dt,id==='lola'&&state.flags.lolaWeak?85:180);}else if(npc.mode==='lead'&&Math.hypot(npc.x-player.x,npc.y-player.y)<190)moveEntity(npc,npc.goal||map.exit,dt,id==='lola'?90:120);}
+ if(state.npcs?.prey?.mode==='carried'){const target=trail[Math.min(trail.length-1,24)]||nearestFree(player.x-85,player.y+35);moveEntity(state.npcs.prey,target,dt,190);syncCarriers();}
+ if(map.id===5&&state.flags.lolaWeak&&state.npcs.lola?.mode==='follow'){state.npcs.lola.mode='wait';}
+}
+function drawUnit(id,pos){if(['kneeling','seated'].includes(pos.mode)){actor(id,pos.dir||'down',pos.x,pos.y,36);return;}if(pos.mode==='sleeping'){ctx.save();ctx.translate(pos.x,pos.y-9);ctx.rotate(-Math.PI/2);actor(id,'down',0,18,40);ctx.restore();ctx.fillStyle='#b9c9b2';ctx.font='12px Georgia';ctx.fillText('z',pos.x+12,pos.y-22);return;}actor(id,pos.dir||'down',pos.x,pos.y,49,pos.walk||0);}
+function speakerPosition(name){const hero={'Rokar':'rokar','Rendel':'rendel','Ernst':'ernst','Kartář':'kartar'}[name];if(hero&&availableHero(hero))return heroPosition(hero);const npc={Lola:'lola',Lovec:'hunter0','Náčelník':'chief','Léčitel':'doctor','Kovář':'forge'}[name];if(npc&&state.npcs?.[npc])return state.npcs[npc];return dialog?.context?.point||{x:player.x,y:player.y};}
+function drawStoryNPCs(entities){for(const [id,n] of Object.entries(state.npcs||{})){if(n.mode==='hidden'||id==='lola'&&state.flags.grave)continue;entities.push({y:n.y,draw:()=>{if(id==='blue'){drawBlue(n);}else if(id==='prey'){drawPrey(n,n.mode==='carried'?62:0);}else if(n.mode==='dead'){ctx.save();ctx.translate(n.x,n.y-12);ctx.rotate(Math.PI/2);actor(n.kind,'down',0,20,48,0,.7);ctx.restore();}else actor(n.kind,n.dir||'down',n.x,n.y,n.kind==='lola'?(n.mode==='kneeling'?52:n.mode==='seated'?50:58):['kneeling','seated'].includes(n.mode)?37:50,n.walk||0);}});}}
+function spawnPeekingCentipede(){if(enemies.some(e=>e.kind==='centipede'))return;const p=nearestFree(map.camp.x+175,map.camp.y-145);addEnemy('centipede',p.x,p.y);enemies.at(-1).mode='peek';enemies.at(-1).dir='left';state.flags.watchTreePosition={x:p.x,y:p.y};}
+function spawnHunters(arriving=false){state.npcs??={};for(let i=0;i<3;i++)state.npcs['hunter'+i]={...nearestFree(player.x+(arriving?240:70)+i*30,player.y-(arriving?150:70)+i*35),kind:i===1?'blade':'rifle',mode:'wait',dir:'left'};}
+function stageFarewell(){if(dialog.staged)return;dialog.staged=true;const l=state.npcs.lola;if(!l)return;for(const h of HEROES)if(availableHero(h.id))setUnit(h.id,'waiting',l.x+(h.id==='rendel'?-23:-100-HEROES.indexOf(h)*20),l.y+15);}
+function applyStageEffect(name){switch(name){
+ case 'centipede_peek':spawnPeekingCentipede();return true;
+ case 'wake_chase':state.flags.nightAwake=true;releaseParty();spawnPeekingCentipede();enemies.find(e=>e.kind==='centipede').mode='chase';return true;
+ case 'retreat_centipede':{if(state.flags.centipedeGone)return true;state.flags.centipedeGone=true;state.flags.shelterDamaged=true;const e=enemies.find(e=>e.kind==='centipede');if(e){cinematic={kind:'retreat',age:0,duration:3,enemy:e,start:{x:e.x,y:e.y},end:nearestFree(e.x-150,e.y+120)};keys.clear();}return true;}
+ case 'night_rest':light=false;for(const h of HEROES)if(availableHero(h.id))setUnit(h.id,'sleeping',map.camp.x-25+HEROES.indexOf(h)*24,map.camp.y-10);beginSleep('morning');return true;
+ case 'return':state.flags.returned=true;state.flags.returning=false;if(state.units.kartar)state.units.kartar.mode='follow';return true;
+ case 'lola':state.flags.lola=true;state.npcs.lola.mode='follow';return true;
+ case 'lola_weaken':state.flags.lolaWeak=true;state.npcs.lola.mode='wait';return true;
+ case 'farewell':state.flags.lolaGone=true;state.flags.potions=2;state.npcs.lola.mode='dead';state.flags.lolaDeathPosition={x:state.npcs.lola.x,y:state.npcs.lola.y};releaseParty();return true;
+ case 'hunters':state.flags.hunters=true;if(!state.npcs.hunter0)spawnHunters();return true;
+ case 'escort':state.flags.huntersEscort=true;if(!state.npcs.prey)state.npcs.prey={...nearestFree(player.x+90,player.y),kind:'blue',mode:'fallen',dir:'left'};beginBirdPickup();return true;
+ case 'village_split':splitVillage(true);return true;
+ case 'leave_village':state.flags.villageDeparture=true;releaseParty();return true;
+ case 'forge_wait':state.flags.rendelWorking=true;setUnit('rendel','working',map.events.find(e=>e.id==='forge').x,map.events.find(e=>e.id==='forge').y);return true;
+ case 'blue':state.flags.blue=true;state.npcs.blue.mode='follow';return true;
+ case 'regroup':state.flags.regrouped=true;state.flags.rendelWorking=false;releaseParty();return true;
+ case 'medusa':forceHero(0);state.flags.medusaGraceUntil=time+8;state.flags.finalAwake=true;releaseParty();addEnemy('medusa',map.spawn.x-100,map.spawn.y+120);return true;
+ case 'support_ernst':state.flags.medusaGraceUntil=time+7;state.hp=5;state.flags.ernstSupported=true;state.units.ernst.mode='supported';return true;
+ default:return false;
+}}
+function beginCentipedeRetreat(){const e=enemies.find(e=>e.kind==='centipede');if(!e){state.flags.centipedeGone=true;runTask();return;}e.mode='retreat';cinematic={kind:'retreat',age:0,duration:3,enemy:e,start:{x:e.x,y:e.y},end:nearestFree(e.x-150,e.y+120)};keys.clear();}
+function beginReturn(){if(state.flags.returned||cinematic)return;soundscape.sfx('cards_out');const p=nearestFree(player.x+50,player.y-5);state.flags.returning=true;state.flags.returnPosition=p;cinematic={kind:'return_cards',x:p.x,y:p.y,dir:'down',age:0,duration:3.4};keys.clear();$('nextLine').disabled=true;save();}
+function beginOpening(){transition=0;cinematic={kind:'opening',age:0,duration:10};openingSky=false;keys.clear();$('stage').classList.add('opening');}
+function updateSceneCinematic(c,dt=.04){if(c.kind==='branch_cut'&&c.age>=c.duration*.5&&!c.switched){c.switched=true;if(c.next==='doctor')forceHero(2);else{const p=villageGoal('blue');setUnit('rokar','stationed',p.x-70,p.y);forceHero(0);}}if(c.kind==='medical_enter'){const p=state.flags.examPosition;for(const [i,id] of ['ernst','kartar'].entries()){moveEntity(state.units[id],nearestFree(p.x-18+i*36,p.y-5),dt,105);if(id===HEROES[state.hero].id)Object.assign(player,{x:state.units[id].x,y:state.units[id].y});}}if(c.kind==='build_shelter'){const cues=[[0,'helmet_on'],[.8,'barrier_place'],[1.15,'cloth_open'],[1.8,'build'],[5.4,'barrier_remove'],[6.2,'helmet_throw'],[7.2,'cloth_remove']];c.soundCues??=[];for(const [at,name] of cues)if(c.age>=at&&!c.soundCues.includes(name)){c.soundCues.push(name);soundscape.sfx(name);}}if(c.kind==='village_departures'||c.kind==='branch_cut'){for(const id of ['rokar','ernst','kartar','rendel']){if(id===HEROES[state.hero].id)continue;const u=state.units[id];if(u?.goal&&u.mode.startsWith('go_'))moveEntity(u,u.goal,dt,190);}}if(c.kind==='escape_help'){const e=heroPosition('ernst');moveEntity(state.units.rendel,nearestFree(e.x+18,e.y+5),dt,180);}if(c.kind==='ending_mist'){const e=map.events.find(e=>e.id==='red_mist');for(const h of HEROES){const u=state.units[h.id];if(u){moveEntity(u,nearestFree(e.x+140,e.y-25),dt,155);if(h.id===HEROES[state.hero].id)Object.assign(player,{x:u.x,y:u.y});}}if(state.npcs.blue)moveEntity(state.npcs.blue,nearestFree(e.x+30,e.y),dt,175);}if(c.kind==='medical_report'){moveEntity(state.npcs.doctor,c.target,dt,170);for(const id of ['ernst','kartar']){const u=state.units[id];if(u?.goal){moveEntity(u,u.goal,dt,175);if(id===HEROES[state.hero].id)Object.assign(player,{x:u.x,y:u.y});}}}if(c.kind==='retreat'){const p=Math.min(1,c.age/c.duration);c.enemy.x=c.start.x+(c.end.x-c.start.x)*p;c.enemy.y=c.start.y+(c.end.y-c.start.y)*p;c.enemy.fade=1-p;c.enemy.mode='retreat';}if(c.kind==='hunters_arrive'||c.kind==='carry_bird'){for(const [id,p] of Object.entries(c.targets))moveEntity(state.npcs[id],p,dt,130);if(c.kind==='carry_bird'&&c.age>=1.8){state.npcs.prey.mode='carried';syncCarriers();}}if(c.kind==='build_shelter'){const p=constructionPose();Object.assign(state.units.rendel,{x:p.x,y:p.y,dir:'down'});if(state.hero===1)Object.assign(player,{x:p.x,y:p.y,dir:'down'});}}
+function finishSceneCinematic(c){if(c.kind==='village_departures'){state.flags.villageDeparturesPending=false;forceHero(1);save();return true;}if(c.kind==='branch_cut'){state.flags.branchCutPending=false;if(c.next==='doctor'){forceHero(2);beginExamination(task());}else{const p=villageGoal('blue');setUnit('rokar','stationed',p.x-70,p.y);forceHero(0);}save();return true;}if(c.kind==='bag_escape'){speak([['Rendel','Já myslel vzít brašnu. Ne vzít nohy na ramena.'],['Rokar','Tak tuhle už asi někdo ochočil.']],null,{point:c.origin});return true;}if(c.kind==='escape_help')return true;if(c.kind==='medical_enter'){for(const [i,id] of ['ernst','kartar'].entries()){setUnit(id,'examining',state.flags.examPosition.x-18+i*36,state.flags.examPosition.y-5);}return true;}if(c.kind==='hunter_silence')return true;
+ if(c.kind==='medical_setup'){speak(c.task.lines,()=>dressPatients(c.task),{point:state.npcs.doctor,medical:true});return true;}
+ if(c.kind==='medical_dress'){reportToChief(c.task);return true;}
+ if(c.kind==='medical_report'){Object.assign(state.npcs.doctor,c.target,{mode:'wait'});finishMedicalReport(c.task);return true;}
+ if(c.kind==='ending_mist'){state.flags.endingPending=false;state.finished=true;showEnding();return true;}
+ if(c.kind==='opening'){state.flags.openingSeen=true;openingSky=true;$('stage').classList.remove('opening');speak(STORY[1].intro,null,{opening:true});save();return true;}
+ if(c.kind==='return_cards'){state.flags.returned=true;state.flags.returning=false;state.units.kartar={x:c.x,y:c.y,dir:'down',mode:'follow',walk:0,path:[],repath:0};save();party();return true;}
+ if(c.kind==='retreat'){enemies=enemies.filter(e=>e.kind!=='centipede');state.flags.centipedeGone=true;state.flags.shelterDamaged=true;save();if(task()?.id==='escape')speak(task().lines,()=>finishTask(task()),{point:heroPosition('rokar')});return true;}
+ if(c.kind==='hunters_arrive'){state.flags.hunterArrivalPending=false;for(const [id,p] of Object.entries(c.targets))Object.assign(state.npcs[id],p,{mode:'wait'});const t=task();save();speak(t.after,()=>finishTask(t),{point:state.npcs.hunter0,taskId:t.id});return true;}
+ if(c.kind==='carry_bird'){state.flags.birdPickupPending=false;state.flags.birdCarried=true;state.npcs.prey.mode='carried';state.npcs.hunter0.mode='lead';syncCarriers();save();return true;}
+ return false;
+}
+function openingPanorama(){const w=canvas.width,h=canvas.height;if(openingArt?.width===w&&openingArt?.viewHeight===h)return openingArt;const image=document.createElement('canvas');image.width=w;image.height=Math.ceil(h*2.35);const c=image.getContext('2d'),height=image.height;c.imageSmoothingEnabled=false;c.fillStyle='#0c2926';c.fillRect(0,0,w,height);paintSky(c,w,h,true);const floor=c.createLinearGradient(0,h*.75,0,height);floor.addColorStop(0,'#123b32');floor.addColorStop(1,'#1c382b');c.fillStyle=floor;c.fillRect(0,h*.92,w,height-h*.92);for(let i=0;i<600;i++){const y=h*.94+(i*31.7)%(height-h*.94),x=(i*127.17)%w;c.fillStyle=['#294433','#25402d','#344a34','#425137'][i%4];c.fillRect(x,y,3+i%4,2);}const tree=actors.watch_tree;for(let row=0;row<8;row++){const y=h*.91+row*(height-h*.91)/7,size=h*(.26+row*.055),step=size*.57;for(let col=-1;col<w/step+1;col++){const x=col*step+(row%2)*step*.5,edge=Math.abs(x-w*.5)/(w*.5);if(row>2&&edge<.23+row*.025)continue;const bob=Math.sin(col*2.1+row)*size*.08;if(tree)c.drawImage(tree,x-size/2,y-size+bob,size,size);}}// Textured foreground trees continue the forest at both edges of the lower panorama.
+if(tree)for(const side of [0,1])for(let row=0;row<2;row++){const size=h*(.68+row*.16),x=side?w-size*.42:-size*.58,y=height-h*.55+row*h*.5-size*.55;c.drawImage(tree,Math.round(x),Math.round(y),Math.round(size),Math.round(size));}
+openingArt={image,width:w,viewHeight:h};return openingArt;}
+function openingView(p=1){const art=openingPanorama(),y=(art.image.height-canvas.height)*(1-p);ctx.drawImage(art.image,0,Math.round(y),canvas.width,canvas.height,0,0,canvas.width,canvas.height);}
+function drawOpening(){if(cinematic?.kind!=='opening'&&!openingSky&&skyReturn<=0)return;const w=canvas.width,h=canvas.height;
+ if(cinematic?.kind==='opening'){const t=cinematic.age,clear=Math.min(1,t/3.5),p=Math.max(0,Math.min(1,(t-4.4)/2.8));openingView(p*p*(3-2*p));if(t<4.4){ctx.save();const bank=w*.65;for(const side of [-1,1]){ctx.globalAlpha=1-clear*.5;const x=side<0?-bank*clear:w-bank+bank*clear,g=ctx.createLinearGradient(x,0,x+bank,0);if(side<0){g.addColorStop(0,'#c5d0d0');g.addColorStop(.72,'#c5d0d0');g.addColorStop(1,'rgba(197,208,208,0)');}else{g.addColorStop(0,'rgba(197,208,208,0)');g.addColorStop(.28,'#c5d0d0');g.addColorStop(1,'#c5d0d0');}ctx.fillStyle=g;ctx.fillRect(x-20,0,bank+40,h);for(let i=0;i<8;i++){const im=actors['fog0_'+i%4];if(im)ctx.drawImage(im,x+(i%2)*bank*.3,Math.floor(i/2)*h/4,bank,h*.45);}}ctx.restore();}}
+ else {ctx.save();ctx.globalAlpha=openingSky?1:skyReturn;openingView(1);ctx.restore();}}
+function drawReturningCards(c){const p=Math.min(1,c.age/c.duration);if(p<.25)actor('deck','down',c.x,c.y,20*(1-p),0,1-p*3);for(let i=0;i<18;i++){const a=i*Math.PI*2/18+p*12,r=12+Math.sin(p*Math.PI)*38;drawCard(c.x+Math.cos(a)*r,c.y-25+Math.sin(a)*r*.55,a,Math.min(1,p*6)*(1-Math.max(0,(p-.7)/.3)));}if(p>.45)actor('kartar','down',c.x,c.y,49,0,Math.min(1,(p-.45)/.45));}
+function allTogether(){if(map.id===6&&state.npcs?.prey?.mode==='carried'&&Math.hypot(state.npcs.prey.x-player.x,state.npcs.prey.y-player.y)>260){toast('Počkejte na lovce nesoucí opeřence. Do tábora půjdete společně.');return false;}const missing=HEROES.filter(h=>availableHero(h.id)&&Math.hypot(heroPosition(h.id).x-player.x,heroPosition(h.id).y-player.y)>230);if(missing.length){toast('Počkej na '+missing.map(h=>h.name).join(', ')+'. Dál půjdete společně.');return false;}if(['follow','lead'].includes(state.npcs?.lola?.mode)&&Math.hypot(state.npcs.lola.x-player.x,state.npcs.lola.y-player.y)>240){toast('Počkejte na Lolu.');return false;}if(state.flags.blue&&state.npcs.blue&&Math.hypot(state.npcs.blue.x-player.x,state.npcs.blue.y-player.y)>260){toast('Počkej ještě na Blue.');return false;}return true;}
+
+function needsCards(){return state.mapId===1&&state.flags.vanished&&!state.flags.cardsCollected;}
+function deckPosition(){return state.flags.deckPosition||map.events.find(e=>e.id==='cards');}
+function hintTarget(){return needsCards()?deckPosition():(eventFor()||(!task()?map.exit:null));}
+function heroPosition(id){return unitPosition(id);}
+function beginVanish(){
+ const positions=Object.fromEntries(HEROES.map(h=>[h.id,heroPosition(h.id)])),origin=positions.kartar,rokar=positions.rokar,drop=nearestFree(origin.x,origin.y);
+ cinematic={kind:'vanish',x:origin.x,y:origin.y,dir:origin.dir,drop,positions,age:0,duration:3.4};
+ state.flags.vanished=true;if(state.units.kartar)state.units.kartar.mode='absent';state.flags.cardsCollected=false;state.flags.deckPosition=drop;
+ if(state.hero===3){state.hero=0;player.x=rokar.x;player.y=rokar.y;player.dir=rokar.dir;}
+ keys.clear();$('nextLine').disabled=true;soundscape.sfx('cards_in');party();save();
+}
+function beginPickup(){if(!needsCards()||cinematic)return;const pos=deckPosition();cinematic={kind:'pickup',x:pos.x,y:pos.y,age:0,duration:.65};keys.clear();beep(490,.12,'triangle');}
+function finishCinematic(){
+ const finished=cinematic;cinematic=null;$('nextLine').disabled=false;if(finishRevisionCinematic(finished)||finishSceneCinematic(finished))return;if(finished.kind==='camp_sleep'&&finished.reason==='morning'){state.flags.campSleeping=false;state.flags.morning=true;state.hp=5;$('stage').classList.remove('sleeping');releaseParty();hud();save();speak([['Vypravěč','Ráno. Přístřešek je potrhaný, ale les znovu působí klidně.'],['Rokar','Jsme všichni? Tak jdeme přes most.']]);return;}if(finished.kind==='camp_sleep'){state.flags.campSleeping=false;state.mapId=3;state.task=0;loadMap(3);return;}if(finished.kind==='build_shelter'||finished.kind==='build_ring'){if(finished.kind==='build_shelter')state.flags.shelterConstruction=false;finishTask(finished.task);return;}
+ if(finished.kind==='vanish'){pulse(finished.drop.x,finished.drop.y,'#c7ade0');beep(240,.25,'triangle');hud();save();}
+ else {state.flags.cardsCollected=true;state.journal.push({chapter:map.name,text:'Zvedli jsme Kartářův balíček. Nikoho z družiny tu nenecháme.'});hud();save();const line={rokar:'Karty si vezmu k sobě',rendel:'Tak pojď, balíčku. Bez tebe nikam.',ernst:'Neboj, Kartáři. Postaráme se o tebe.'}[HEROES[state.hero].id];speak([[HEROES[state.hero].name,line]]);}
+}
+function warnAboutCards(){
+ exitWarned=true;
+ const line={rokar:'Kartáře tu nenecháme. Vracíme se pro karty.',rendel:'Hele, Kartáře tu nechávat nebudem. Zpátky pro ten balíček.',ernst:'Nemůžeme ho tu jen tak nechat. Vraťme se pro jeho karty.'}[HEROES[state.hero].id]||'Kartáře tu nemůžeme nechat. Musíme zpátky pro jeho karty.';
+ speak([[HEROES[state.hero].name,line]]);
+}
+function drawCard(x,y,angle,alpha=1){ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.globalAlpha=alpha;ctx.fillStyle='#dbc99c';ctx.fillRect(-5,-8,10,16);ctx.fillStyle='#333650';ctx.fillRect(-4,-7,8,14);ctx.fillStyle='#cbb075';ctx.beginPath();ctx.moveTo(0,-4);ctx.lineTo(3,0);ctx.lineTo(0,4);ctx.lineTo(-3,0);ctx.closePath();ctx.fill();ctx.restore();}
+function drawCinematic(){
+ if(!cinematic||['farewell_offscreen','opening','retreat','hunters_arrive','carry_bird','bag_escape','medical_setup','medical_enter','medical_dress','medical_report','village_departures','branch_cut','escape_help','hunter_silence','ending_mist','camp_sleep','build_shelter','build_ring'].includes(cinematic.kind))return;if(cinematic.kind==='return_cards'){drawReturningCards(cinematic);return;}const c=cinematic,p=Math.min(1,c.age/c.duration);
+ if(c.kind==='pickup'){const ease=1-(1-p)**3,x=c.x+(player.x-c.x)*ease,y=c.y+(player.y-28-c.y)*ease;actor('deck','down',x,y,19*(1-p*.65),0,1-p*.7);return;}
+ const bodyAlpha=1-Math.max(0,Math.min(1,(p-.22)/.38));
+ if(bodyAlpha>0)actor('kartar',c.dir,c.x,c.y,49,0,bodyAlpha);
+ const settle=Math.max(0,Math.min(1,(p-.6)/.4));
+ for(let i=0;i<16;i++){const a=p*Math.PI*7+i*Math.PI*2/16,r=(16+Math.sin(p*Math.PI)*24)*(1-settle),x=c.x+Math.cos(a)*r*(.7+Math.sin(a)*.3),y=c.y-29+Math.sin(a)*r*.52-12*Math.sin(p*Math.PI);drawCard(x+(c.drop.x-x)*settle,y+(c.drop.y-9-y)*settle,a*(1-settle),Math.min(1,p*6)*(1-settle*.9));}
+ ctx.save();ctx.globalAlpha=Math.sin(p*Math.PI)*.45;ctx.strokeStyle='#d5b9ef';ctx.lineWidth=1.5;ctx.beginPath();ctx.ellipse(c.x,c.y-24,28+Math.sin(p*Math.PI)*18,16,0,0,Math.PI*2);ctx.stroke();ctx.restore();
+ if(settle>0)actor('deck','down',c.drop.x,c.drop.y,19,0,settle);
+}
+
+function vector(dir){return{up:[0,-1],down:[0,1],left:[-1,0],right:[1,0]}[dir];}
+function pulse(x,y,color){particles.push({x,y,color,age:0});}
+function addEnemy(kind,x,y,hp=999){const p=nearestFree(x,y);enemies.push({kind,...p,hp,dir:'left',walk:0,stun:0,path:[],repath:0});}
+function pathTo(x,y,tx,ty){const start=Math.floor(y/32)*map.columns+Math.floor(x/32),end=Math.floor(ty/32)*map.columns+Math.floor(tx/32),q=[start],prev=new Map([[start,-1]]);for(let i=0;i<q.length;i++){const n=q[i];if(n===end)break;const ax=n%map.columns,ay=Math.floor(n/map.columns);for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const bx=ax+dx,by=ay+dy,nn=by*map.columns+bx;if(bx<0||by<0||bx>=map.columns||by>=map.rows||prev.has(nn)||blocked(bx*32+16,by*32+16))continue;prev.set(nn,n);q.push(nn);}}if(!prev.has(end))return[];const points=[];for(let n=end;n!==start;n=prev.get(n))points.push({x:(n%map.columns)*32+16,y:Math.floor(n/map.columns)*32+16});return points.reverse();}
+function damage(){if(time<invulnerable||time<shield)return;state.hp--;hurtUntil=time+2.3;invulnerable=time+2.3;pulse(player.x,player.y,'#e37f6b');beep(85,.22,'sawtooth');hud();if(state.hp<=0){state.hp=5;enemies=[];activeFight=null;keys.clear();speak([['Vypravěč','Družina se stáhne z nebezpečí a znovu nabere síly. Zkusíte jinou cestu.']],()=>loadMap(state.mapId,null,false));}else toast('Zásah! Drž odstup a hledej cestu z nebezpečí.');}
+function update(dt,uiDt=dt){if(bagRun){bagRun.age+=uiDt;if(bagRun.age>=1.8)bagRun=null;}if(thrownLog){thrownLog.age+=uiDt;if(thrownLog.age>=.9)thrownLog=null;}soundscape.update({battle:battle.active,chase:map?.id===8&&!state.finished||enemies.some(e=>e.mode==='chase'),night:map?.night&&!(map.id===3&&state.flags.morning),mourning:map?.id===5&&!state.completed.includes('5:mercy'),dialogue:!!dialog,hoopers:map?.id===7&&!dialog,water:waterProximity()});const previousCinematic=cinematic;uiTime+=uiDt;if(state.finished&&!$('ending').hidden){endingAge+=uiDt;$('endingWord').textContent=endingAge>=2?'KONEC?':'KONEC';}if(forge.active&&$('menu').hidden&&$('journal').hidden)forge.update(uiDt);if(ladder.active&&$('menu').hidden&&$('journal').hidden)ladder.update(uiDt);if(battle.active&&$('menu').hidden&&$('journal').hidden)battle.update(uiDt);skyReturn=Math.max(0,skyReturn-uiDt*.8);if(cinematic&&cinematic===previousCinematic&&!loading&&$('menu').hidden&&$('journal').hidden){cinematic.age+=uiDt;updateSceneCinematic(cinematic,uiDt);updateRevisionCinematic(cinematic);if(cinematic.age>=cinematic.duration)finishCinematic();}if(!paused()){time+=dt;if(pathCard){pathCard.age+=dt;if(pathCard.age>=pathCard.duration)pathCard=null;}state.seconds+=dt;sceneTime+=dt;if(state.mapId===2&&task()?.sleep&&Math.hypot(player.x-map.camp.sleep.x,player.y-map.camp.sleep.y)<30){runTask();}const atExit=needsCards()&&Math.hypot(player.x-map.exit.x,player.y-map.exit.y)<85;if(atExit&&!exitWarned){exitWarned=true;warnAboutCards();}if(!atExit)exitWarned=false;const speed=dialog||!movableHero()?0:(state.flags.ernstSupported?125:keys.has('Shift')?205:150)*dt;let dx=(keys.has('d')||keys.has('ArrowRight')?1:0)-(keys.has('a')||keys.has('ArrowLeft')?1:0),dy=(keys.has('s')||keys.has('ArrowDown')?1:0)-(keys.has('w')||keys.has('ArrowUp')?1:0);if(dx||dy){const n=Math.hypot(dx,dy);dx/=n;dy/=n;const oldX=player.x,oldY=player.y,nx=player.x+dx*speed,ny=player.y+dy*speed;if(!blockedForPlayer(nx,player.y))player.x=nx;if(!blockedForPlayer(player.x,ny))player.y=ny;stepDistance+=Math.hypot(player.x-oldX,player.y-oldY);if(stepDistance>=27){const tile=Math.floor(player.y/32)*map.columns+Math.floor(player.x/32);soundscape.sfx(map.surfaces?.[tile]===1?'step_grass':'step_path');stepDistance%=27;}player.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up');player.walk+=dt*12;if(!trail.length||Math.hypot(trail[0].x-player.x,trail[0].y-player.y)>6){trail.unshift({x:player.x,y:player.y,dir:player.dir});if(trail.length>90)trail.pop();}}
+updateStaging(dt);automaticTriggers();if(map.id===3&&task()?.id==='escape'&&player.x>1445&&player.y<480){for(const e of enemies)if(e.kind==='centipede')e.mode='stopped';if(!state.flags.centipedeGone&&HEROES.filter(h=>availableHero(h.id)).every(h=>Math.hypot(heroPosition(h.id).x-player.x,heroPosition(h.id).y-player.y)<220))beginCentipedeRetreat();}for(const a of arrows){a.x+=a.dx*430*dt;a.y+=a.dy*430*dt;a.life-=dt;if(blocked(a.x,a.y+12))a.life=0;for(const e of enemies){if(a.life>0&&Math.hypot(e.x-a.x,e.y-16-a.y)<(e.kind==='centipede'?45:27)){a.life=0;if(e.kind!=='centipede'&&e.kind!=='medusa'){e.hp--;e.stun=time+.4;}else{e.stun=time+.5;toast('Tohle šíp nezastaví. Utíkej!');}pulse(e.x,e.y-15,'#e8bf7b');}}}arrows=arrows.filter(a=>a.life>0);
+for(const e of enemies){if(e.hp<=0||['peek','retreat','stopped'].includes(e.mode))continue;const dist=Math.hypot(e.x-player.x,e.y-player.y);if(time<e.stun)continue;if(e.kind==='medusa'&&(time<(state.flags.medusaGraceUntil||0)||task()?.id==='help_ernst'&&dist<220))continue;let speed=e.kind==='centipede'?90:e.kind==='medusa'?68:110;if(light&&e.kind==='centipede'&&Math.hypot(e.x-heroPosition('ernst').x,e.y-heroPosition('ernst').y)<210)speed=40;if(time<slow)speed*=.3;e.repath-=dt;if(e.repath<=0){e.path=pathTo(e.x,e.y,player.x,player.y);e.repath=.8;}const p=e.path[0]||player;let dx=p.x-e.x,dy=p.y-e.y,n=Math.hypot(dx,dy);if(n<9&&e.path.length)e.path.shift();if(n>2){dx/=n;dy/=n;const nx=e.x+dx*speed*dt,ny=e.y+dy*speed*dt;if(!blocked(nx,e.y))e.x=nx;if(!blocked(e.x,ny))e.y=ny;e.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up');e.walk+=dt*9;}if(dist<(e.kind==='centipede'?48:30))damage();}
+enemies=enemies.filter(e=>e.hp>0);if(activeFight){fightTime+=dt;if(!enemies.some(e=>['blade','raptor'].includes(e.kind))||(activeFight==='raptors'&&fightTime>24)){const t=task();enemies=[];activeFight=null;if(t.effect==='hunters'){state.flags.hunters=true;spawnHunters();}speak(t.after,()=>finishTask(t),{taskId:t.id,point:state.npcs?.hunter0||eventFor(t)});}}
+particles.forEach(p=>p.age+=dt);particles=particles.filter(p=>p.age<.7);fog.forEach(f=>{f.x=(f.x+f.speed*dt)%map.width;});}
+transition=Math.max(0,transition-uiDt*.8);if(uiTime>toastUntil)$('toast').hidden=true;if(uiTime>noticeUntil)$('locationNotice').hidden=true;}
+function actor(name,dir,x,y,height=48,walk=0,alpha=1){const im=actorImage(name,dir);if(!im)return;const ratio=im.width/im.height,w=height*ratio;ctx.save();ctx.globalAlpha=alpha;ctx.drawImage(im,Math.round(x-w/2),Math.round(y-height-Math.abs(Math.sin(walk))*1.6),Math.round(w),height);ctx.restore();}
+function sky(t,full=false){paintSky(ctx,canvas.width,full?canvas.height:170,full);}
+function paintSky(ctx,w,sh,full){ctx.save();const g=ctx.createLinearGradient(0,0,0,sh);g.addColorStop(0,'#142d43');g.addColorStop(.7,'#526e72');g.addColorStop(1,'#758875');ctx.fillStyle=g;ctx.fillRect(0,0,w,sh);ctx.fillStyle='#d5decc88';for(let i=0;i<45;i++){const x=(i*127.17)%w,y=(i*43.2)%(sh*.7);ctx.fillRect(x,y,1,1);}function moon(x,y,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();ctx.fillStyle='#899c9c55';for(let i=0;i<8;i++){const a=i*2.7,rr=r*.5;ctx.beginPath();ctx.arc(x+Math.cos(a)*rr,y+Math.sin(a)*rr,r*(.07+i%3*.03),0,7);ctx.fill();}}moon(w*.48,sh*.28,full?64:19,'#e9ead3');moon(w*.76,sh*.43,full?50:16,'#c4d5dc');ctx.fillStyle='#183d36';for(let i=0;i<Math.ceil(w/40)+2;i++){const y=sh-25-Math.sin(i*1.7)*15;ctx.beginPath();ctx.arc(i*40,y,45,Math.PI,0);ctx.fill();ctx.fillRect(i*40-45,y,90,sh-y);}ctx.fillStyle='#0c2a29';for(let i=0;i<Math.ceil(w/65)+2;i++){const x=i*65,y=sh-8-Math.sin(i*.9)*22;ctx.beginPath();ctx.moveTo(x-45,sh);ctx.lineTo(x,y-65);ctx.lineTo(x+45,sh);ctx.fill();}ctx.restore();}
+function drawMini(){const mini=$('minimap'),c=mini.getContext('2d'),sx=mini.width/map.columns,sy=mini.height/map.rows;c.clearRect(0,0,mini.width,mini.height);for(let y=0;y<map.rows;y++)for(let x=0;x<map.columns;x++){c.fillStyle=map.collision[y][x]?'#102b28':'#668251';c.fillRect(x*sx,y*sy,Math.ceil(sx),Math.ceil(sy));}c.fillStyle='#ffffff';c.beginPath();c.arc(player.x/map.width*mini.width,player.y/map.height*mini.height,2.4,0,7);c.fill();c.strokeStyle='#e7e5cd77';c.strokeRect(cam.x/map.width*mini.width,cam.y/map.height*mini.height,canvas.width/map.width*mini.width,canvas.height/map.height*mini.height);}
+function drawMedusa(e){const bob=Math.sin(time*3)*6;ctx.save();ctx.translate(e.x,e.y-40+bob);ctx.fillStyle='#72c7e76b';ctx.strokeStyle='#a1e2f2bb';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,31,Math.PI,0);ctx.quadraticCurveTo(10,14,-31,0);ctx.fill();ctx.stroke();for(let j=0;j<7;j++){ctx.beginPath();ctx.moveTo(j*8-24,0);for(let k=1;k<7;k++)ctx.lineTo(j*8-24+Math.sin(time*3+k+j)*9,k*10);ctx.stroke();}ctx.fillStyle='#d4f5ff';for(let j=0;j<8;j++){const a=time*2+j*1.7;ctx.fillRect(Math.cos(a)*36,Math.sin(a)*38,3,3);}ctx.restore();}
+function drawFog(){const density=state.mapId===1?Math.max(.09,.55-sceneTime*.016):state.mapId===8?.28:.12;ctx.save();for(let i=0;i<fog.length;i++){const f=fog[i],x=f.x-cam.x,y=f.y-cam.y;if(x<-200||y<-200||x>canvas.width+200||y>canvas.height+200)continue;const phase=(time*.10+f.phase)%3,row=Math.min(2,Math.floor(phase)),im=actors['fog'+row+'_'+i%4];if(!im)continue;ctx.globalAlpha=density*(.6+.4*Math.sin(phase*Math.PI/3));ctx.drawImage(im,x-f.size/2,y-f.size/3,f.size,f.size*.65);}ctx.restore();}
+function draw(){const w=canvas.width,h=canvas.height;ctx.imageSmoothingEnabled=false;ctx.fillStyle='#10231e';ctx.fillRect(0,0,w,h);if(!map||!ground)return;const talking=revisionCamera()||(dialog?speakerPosition(dialog.lines[dialog.index][0]):null);const focusX=cinematic?.kind==='vanish'?(player.x+cinematic.x)/2:talking?.x??player.x,focusY=cinematic?.kind==='vanish'?(player.y+cinematic.y)/2:talking?.y??player.y;const tx=Math.max(0,Math.min(map.width-w,focusX-w/2)),ty=Math.max(0,Math.min(map.height-h,focusY-h/2));cam.x+=(tx-cam.x)*.12;cam.y+=(ty-cam.y)*.12;const cx=Math.round(cam.x),cy=Math.round(cam.y);ctx.drawImage(ground,-cx,-cy);ctx.save();ctx.translate(-cx,-cy);
+for(const o of map.obstacles)if(closed.has(o.id)){const s=o.sprite,im=s&&images.get(s.asset);if(s&&actors[s.asset])ctx.drawImage(actors[s.asset],s.x,s.y,s.width,s.height);else{ctx.fillStyle='#795734';ctx.fillRect(o.x,o.y,o.width,o.height);ctx.fillStyle='#b79863';ctx.fillRect(o.x+4,o.y+5,o.width-8,8);}}
+if(thrownLog){const s=thrownLog,p=s.age/.9,im=actors[s.asset];ctx.save();ctx.translate(s.x+s.width/2+p*170,s.y+s.height/2-Math.sin(p*Math.PI)*180);ctx.rotate(p*1.1);ctx.globalAlpha=1-p;if(im)ctx.drawImage(im,-s.width/2,-s.height/2,s.width,s.height);ctx.restore();}
+const goal=hintTarget();if(goal&&(!task()?.auto||needsCards())&&cinematic?.kind!=='opening'){const pulse=.65+Math.sin(time*3)*.2;ctx.save();ctx.globalAlpha=pulse;ctx.strokeStyle='#e3d18c';ctx.lineWidth=1.5;ctx.beginPath();ctx.ellipse(goal.x,goal.y+4,18,8,0,0,7);ctx.stroke();ctx.fillStyle='#f0da9a';ctx.beginPath();ctx.moveTo(goal.x,goal.y-26);ctx.lineTo(goal.x+4,goal.y-32);ctx.lineTo(goal.x,goal.y-38);ctx.lineTo(goal.x-4,goal.y-32);ctx.closePath();ctx.fill();ctx.restore();}
+const entities=[];drawWorldProps(entities);drawEggs(entities);drawCampWorld(entities);drawStoryNPCs(entities);drawMedicalScreen(entities);if(needsCards()&&!cinematic){const e=deckPosition();entities.push({y:e.y,draw:()=>actor('deck','down',e.x,e.y,19)});}if(state.mapId===5&&state.flags.grave){const e=state.flags.lolaGravePosition||map.memorial||map.events.find(e=>e.id==='grave');drawEarthGrave(e);}
+for(const h of HEROES){if(!availableHero(h.id)||state.units?.[h.id]?.mode==='examining'||cinematic?.kind==='build_shelter'&&h.id==='rendel'||cinematic?.kind==='farewell_offscreen'&&cinematic.age>=4.8&&h.id!=='rokar')continue;const pos={...heroPosition(h.id),mode:state.units?.[h.id]?.mode};entities.push({y:pos.y,draw:()=>{if(h.id===HEROES[state.hero].id&&!paused()&&time<hurtUntil&&Math.sin(time*25)<0)return;drawUnit(h.id,pos);}});}enemies.forEach(e=>entities.push({y:e.y,draw:()=>{if(e.kind==='medusa')drawMedusa(e);else{if(e.mode==='peek'){ctx.save();ctx.beginPath();ctx.rect(e.x-160,e.y-95,110,100);ctx.clip();}actor(e.kind==='raptor'?'blue':e.kind,e.dir,e.x,e.y,e.kind==='centipede'?100:52,e.walk,e.fade??1);if(e.mode==='peek')ctx.restore();}}}));entities.sort((a,b)=>a.y-b.y).forEach(e=>e.draw());drawCinematic();
+for(const a of arrows){ctx.strokeStyle='#efdaa0';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(a.x-a.dx*18,a.y-a.dy*18);ctx.stroke();}for(const p of particles){ctx.globalAlpha=1-p.age/.7;ctx.strokeStyle=p.color;ctx.lineWidth=2;ctx.beginPath();ctx.arc(p.x,p.y-15,10+p.age*70,0,7);ctx.stroke();ctx.globalAlpha=1;}
+if(state.mapId===8&&state.flags.portal)drawPortalMist(map.events.find(e=>e.id==='red_mist'));
+if(time<shield){ctx.strokeStyle='#bfaae0';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(player.x,player.y-22,27,34,0,0,7);ctx.stroke();}ctx.restore();ctx.drawImage(foreground,-cx,-cy);drawFog();
+if(map.night&&!(map.id===3&&state.flags.morning)){if(light){const pos=heroPosition('ernst'),px=pos.x+10-cx,py=pos.y-40-cy,g=ctx.createRadialGradient(px,py,12,px,py,250);g.addColorStop(0,'rgba(4,10,30,.02)');g.addColorStop(.4,'rgba(4,10,30,.2)');g.addColorStop(1,'rgba(4,10,30,.88)');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);ctx.fillStyle='#ffe9a8';ctx.beginPath();ctx.arc(px,py,4,0,7);ctx.fill();}else{ctx.fillStyle=map.id===8?'rgba(4,10,30,.46)':'rgba(4,10,30,.88)';ctx.fillRect(0,0,w,h);}}
+drawPathCard();if(!started)sky(time,true);drawOpening();
+if(goal&&time<reveal&&!paused()){const x=goal.x-cx,y=goal.y-cy;if(x<65||x>w-65||y<85||y>h-65||time<reveal){const angle=Math.atan2(y-h/2,x-w/2),r=Math.min(w*.38,h*.3),ax=w/2+Math.cos(angle)*r,ay=h/2+Math.sin(angle)*r;ctx.save();ctx.translate(ax,ay);ctx.rotate(angle);ctx.fillStyle=time<reveal?'#d9b8ff':'#e4d494';ctx.beginPath();ctx.moveTo(9,0);ctx.lineTo(-5,-5);ctx.lineTo(-5,5);ctx.closePath();ctx.fill();ctx.restore();}}
+drawMini();drawSleepTransition();drawOffscreenFarewell();drawEnding();drawStoryCuts();if(transition>0){ctx.fillStyle=`rgba(8,22,22,${transition})`;ctx.fillRect(0,0,w,h);}near=map?getNear():null;$('prompt').hidden=!near||paused();if(near)$('prompt').textContent='E · '+near.title;}
+
+function waterProximity(){if(!map||!started)return 0;let nearest=Infinity;const cx=Math.floor(player.x/32),cy=Math.floor(player.y/32);for(let y=Math.max(0,cy-7);y<Math.min(map.rows,cy+8);y++)for(let x=Math.max(0,cx-7);x<Math.min(map.columns,cx+8);x++)if(map.waterTiles?.includes(y*map.columns+x))nearest=Math.min(nearest,Math.hypot((x+.5)*32-player.x,(y+.5)*32-player.y));return Math.max(0,1-nearest/240);}
+
+function visibleEggs(){return(map.easterEggs||[]).filter(e=>!(state.flags.easterEggs||[]).includes(e.id)&&(!e.afterShelter||state.flags.shelterBuilt));}
+function drawEggs(entities){for(const e of visibleEggs())entities.push({y:e.y,draw:()=>{ctx.save();ctx.translate(e.x,e.y);if(e.art==='helmet'){ctx.fillStyle='#e4ba31';ctx.beginPath();ctx.arc(0,-3,7,Math.PI,0);ctx.fill();ctx.fillRect(-9,-3,18,3);ctx.fillStyle='#ffdc5d';ctx.fillRect(-1,-10,2,7);}else if(e.art==='die'){ctx.fillStyle='#dfd8b8';ctx.beginPath();ctx.moveTo(0,-13);ctx.lineTo(8,-7);ctx.lineTo(5,1);ctx.lineTo(-5,1);ctx.lineTo(-8,-7);ctx.closePath();ctx.fill();ctx.fillStyle='#334a41';ctx.font='7px monospace';ctx.fillText('20',-5,-3);}else{ctx.fillStyle='#c9b882';ctx.fillRect(-7,-9,14,9);ctx.fillStyle='#4b4d34';ctx.font='7px monospace';ctx.fillText('717',-6,-2);}ctx.restore();}});}
+
+
+function nearWorldProp(){if(bagRun)return null;const c=map.cache;if(c&&Math.hypot(player.x-(c.x+23),player.y-c.y)<52&&!state.flags['cacheDone'+map.id])return{...c,type:'prop',kind:'cache',title:'Prozkoumat bednu a brašnu'};return(map.inspectables||[]).filter(p=>Math.hypot(player.x-p.x,player.y-p.y)<46).sort((a,b)=>(a.kind==='barrels'?0:1)-(b.kind==='barrels'?0:1)||Math.hypot(player.x-a.x,player.y-a.y)-Math.hypot(player.x-b.x,player.y-b.y)).map(p=>({...p,type:'prop',title:p.kind==='mushrooms'?'Prozkoumat houby':'Prozkoumat sudy'}))[0]||null;}
+function interactWorldProp(n){if(n.kind==='cache'){if(state.flags.bagPrank){state.flags['cacheDone'+map.id]=true;speak([['Rendel','Podruhý na to neskočíme.']],()=>save(),{point:n});save();return;}speak([['Rokar','Prázdná bedna. Ale ta brašna vedle by se mohla hodit.'],['Rendel','Tak ji vezmu. Aspoň nebudeš tahat všechno po kapsách.']],()=>{state.flags.bagPrank=true;state.flags['cacheDone'+map.id]=true;state.flags['cacheFled'+map.id]=true;bagRun={x:n.x+23,y:n.y,age:0,target:n.escapeTo||{x:n.x+180,y:n.y-100}};soundscape.sfx('bag_run');cinematic={kind:'bag_escape',age:0,duration:1.8,origin:n};save();},{point:n});return;}
+ if(n.kind==='barrels'){soundscape.sfx('barrel');speak([['Rendel','Jeden prázdnej, druhej plnej vody. Dva sudy a ani lok piva.']],null,{point:n});return;}
+ const who=HEROES[state.hero].name,lines={Rokar:'Krásné barvy. Přesně takhle v lese něco říká: nesahej na mě.',Rendel:'Tohle do guláše nedám. Ještě by mi utekl hrnec.',Ernst:'Namodralé klobouky a fialové lupeny. Raději je prohlédnu, než je někdo začne ochutnávat.','Kartář':'Houby budoucnosti. Výsledek ochutnávky radši ani vykládat nebudu.'};speak([[who,lines[who]]],null,{point:n});}
+function drawBag(x,y,running=false){ctx.save();ctx.translate(x,y);if(running){const swing=Math.sin((bagRun?.age||0)*35)*6;ctx.strokeStyle='#392e20';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-5,-2);ctx.lineTo(-8+swing,6);ctx.moveTo(6,-2);ctx.lineTo(9-swing,6);ctx.stroke();}ctx.fillStyle='#3e3022';ctx.fillRect(-13,-24,26,23);ctx.fillStyle='#a57d45';ctx.fillRect(-11,-22,22,19);ctx.fillStyle='#c49a58';ctx.fillRect(-12,-25,24,8);ctx.fillStyle='#6b4b2d';ctx.fillRect(-8,-16,16,10);ctx.fillStyle='#d3b479';ctx.fillRect(-2,-24,4,16);ctx.fillStyle='#4b3b26';ctx.fillRect(-3,-13,6,4);ctx.restore();}
+function drawWorldProps(entities){for(const p of map.depthProps||[])entities.push({y:p.sortY,draw:()=>{const im=actors[p.asset];if(im)ctx.drawImage(im,p.x,p.y,p.width,p.height);}});const c=map.cache;if(c){entities.push({y:c.y,draw:()=>{ctx.save();ctx.translate(c.x-14,c.y);ctx.fillStyle='#413325';ctx.fillRect(-22,-29,44,31);ctx.fillStyle='#94723e';ctx.fillRect(-21,-28,4,28);ctx.fillRect(17,-28,4,28);ctx.fillRect(-21,-6,42,7);ctx.fillStyle='#b59453';ctx.fillRect(-23,-30,46,5);ctx.fillRect(-21,-23,4,17);ctx.fillStyle='#2d3025';ctx.fillRect(-16,-23,32,14);ctx.fillStyle='#7d653e';ctx.fillRect(-16,-10,32,6);ctx.fillStyle='#8c9275';for(const x of [-21,16]){ctx.fillRect(x,-29,5,7);ctx.fillRect(x,-5,5,6);}ctx.restore();}});if(!state.flags['cacheFled'+map.id])entities.push({y:c.y,draw:()=>drawBag(c.x+23,c.y)});}if(bagRun){const b=bagRun,p=Math.min(1,b.age/1.6),x=b.x+(b.target.x-b.x)*p,y=b.y+(b.target.y-b.y)*p;entities.push({y,draw:()=>{ctx.save();ctx.globalAlpha=Math.max(0,1-Math.max(0,b.age-1)*1.25);drawBag(x,y-Math.abs(Math.sin(b.age*30))*3,true);ctx.restore();}});}}
+
+function frame(t){const elapsed=Math.min(.25,(t-last)/1000||.016),dt=Math.min(.04,elapsed);last=t;update(dt,elapsed);draw();requestAnimationFrame(frame);}
+function usePotion(){if(paused())return;if(!state.flags.potions){toast('Nemáš léčivý lektvar.');return;}if(state.hp===5){toast('Družina má plné zdraví.');return;}state.flags.potions--;state.hp=Math.min(5,state.hp+3);pulse(player.x,player.y,'#b4e7a0');hud();save();toast('Lektvar obnovil zdraví družiny.');}
+function journal(){$('journalContent').replaceChildren();const pack=document.createElement('p');pack.textContent='Brašna: '+(state.flags.potions||0)+' léčivých lektvarů (H)'+(state.flags.lolaGone&&!state.flags.delivered?' · Lolin odkaz a mapa dimenzí':'')+(state.flags.delivered?' · Lolin odkaz doručen':'')+(state.flags.blue?' · Blue je s družinou':'')+(state.flags.lolaMachete?' · Rendel: Lolina mačeta':'')+(state.mapId===2?' · Klacíky '+Math.min(6,twigCount())+'/6':'')+(state.flags.vanished&&!state.flags.returned?(state.flags.cardsCollected?' · Kartářův balíček':' · Kartářův balíček zůstal v lese'):'');$('journalContent').append(pack);state.journal.forEach(j=>{const a=document.createElement('article'),h=document.createElement('h3'),p=document.createElement('p');h.textContent=j.chapter;p.textContent=j.text;a.append(h,p);$('journalContent').append(a);});if(!state.journal.length){const p=document.createElement('p');p.textContent='První řádky kroniky teprve čekají.';$('journalContent').append(p);}$('journal').hidden=false;keys.clear();}
+function campaignMenu(){
+ const unlocked=window.Campaign717.chapter2();$('chapterSelect').hidden=!unlocked;$('stage').classList.toggle('campaignCompact',!unlocked);$('playCampaign').textContent=unlocked?'Hrát od začátku':'Spustit hru';
+ $('continue').hidden=!unlocked||!readSave();
+}
+function mainMenu(){if(started)save();started=false;keys.clear();$('menu').hidden=true;$('journal').hidden=true;$('title').hidden=false;campaignMenu();$('playCampaign').focus();}
+function menu(){if(!started||dialog||ladder.active||forge.active||cinematic||battle.active)return;$('menu').hidden=!$('menu').hidden;keys.clear();restartConfirm=false;$('restartBtn').textContent='Nová výprava';$('cancelRestart').hidden=true;}
+async function start(continued=false){$('stage').classList.remove('campaignCompact');syncSound();battle.hide();ladder.hide();forge.hide();cinematic=null;reveal=0;state=continued?(readSave()||fresh()):fresh();$('stage').classList.remove('ending','endingTransition','nightNarration');started=true;$('title').hidden=true;$('ending').hidden=true;$('menu').hidden=true;await loadMap(state.mapId,continued?state:null,!continued);if(continued&&state.finished)showEnding();focus();}
+function resize(){const ratio=canvas.clientHeight/canvas.clientWidth;canvas.width=Math.max(480,Math.min(800,Math.round(canvas.clientWidth/1.7)));canvas.height=Math.round(canvas.width*ratio);ctx.imageSmoothingEnabled=false;}
+window.addEventListener('keydown',e=>{const k=e.key.length===1?e.key.toLowerCase():e.key;if(forge.active){if(['a','s','d','e',' ','Enter'].includes(k)){e.preventDefault();if(!e.repeat)forge.key(k);}return;}if(ladder.active){if(['e',' ','Enter'].includes(k)){e.preventDefault();if(!e.repeat)ladder.key(k);}return;}if(battle.active){if(['e',' ','Enter','Escape','1','2','3','4'].includes(k)){e.preventDefault();if(!e.repeat)battle.key(k);}return;}if(['w','a','s','d','ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' ','Shift'].includes(k)){e.preventDefault();if(!paused())keys.add(k);}if(e.repeat)return;if(k==='e'||k==='Enter'){if(dialog){e.preventDefault();nextLine();}else if(k==='e')interact();}if(k===' ')ability();if(k==='q'&&!paused()){reveal=time+7;toast('Na okamžik vidíš směr cíle.');}if(k==='h')usePotion();if(/^[1-4]$/.test(k))selectHero(Number(k)-1);if(k==='j'&&started&&!dialog){$('journal').hidden?journal():$('journal').hidden=true;}if(k==='Escape'){if(!$('journal').hidden)$('journal').hidden=true;else menu();}});
+window.addEventListener('keyup',e=>keys.delete(e.key.length===1?e.key.toLowerCase():e.key));window.addEventListener('blur',()=>keys.clear());document.addEventListener('visibilitychange',()=>{keys.clear();soundscape.visibility(document.hidden);if(document.hidden&&started)save();});window.addEventListener('pagehide',()=>{if(started)save();});
+$('mainMenuBtn').onclick=mainMenu;$('start').onclick=()=>start();$('continue').onclick=()=>start(true);$('nextLine').onclick=nextLine;$('menuBtn').onclick=menu;$('resume').onclick=()=>{$('menu').hidden=true;focus();};$('saveBtn').onclick=()=>{if(save())toast('Postup uložen.');};$('helpBtn').onclick=()=>$('help').hidden=!$('help').hidden;$('restartBtn').onclick=()=>{if(!restartConfirm){restartConfirm=true;$('restartBtn').textContent='Opravdu začít znovu?';$('cancelRestart').hidden=false;return;}start();};$('cancelRestart').onclick=()=>{restartConfirm=false;$('restartBtn').textContent='Nová výprava';$('cancelRestart').hidden=true;};$('journalBtn').onclick=()=>{if(started)journal();};$('closeJournal').onclick=()=>{$('journal').hidden=true;focus();};$('endJournal').onclick=journal;$('endRestart').onclick=()=>start();$('sound').textContent='Zvuk: '+(soundOn?'zapnutý':'vypnutý');$('sound').onclick=()=>{soundOn=!soundOn;syncSound();try{localStorage.setItem('svetlonosi-sound',soundOn?'on':'off');}catch{}beep(450,.2);};$('touchE').onclick=()=>forge.active?forge.hit():ladder.active?ladder.hit():interact();$('touchSpace').onclick=()=>forge.active?forge.hit():ladder.active?ladder.hit():ability();document.querySelectorAll('[data-key]').forEach(b=>{b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);if(!paused())keys.add(b.dataset.key);});for(const ev of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,()=>keys.delete(b.dataset.key));});
+new ResizeObserver(resize).observe(canvas);resize();
+(async()=>{try{await Promise.all(Object.entries(META).map(async([k,m])=>actors[k]=await img(m.src)));for(const m of MAPS)for(const o of m.obstacles)if(o.sprite)actors[o.sprite.asset]=await img(o.sprite.asset);for(const m of MAPS)for(const p of m.depthProps||[])actors[p.asset]=await img(p.asset);actors.camp_log=await img('assets/props/fallen_log.png');actors.camp_shelter=await img('assets/props/shelter.png');actors.watch_tree=await img('assets/props/tree_round.png');await loadMap(1,null,false);if(loading)throw Error("Les se nepodařilo načíst");window.Campaign717.forestReady(!!readSave());campaignMenu();requestAnimationFrame(frame);}catch(e){$('loading').textContent='Načtení grafiky selhalo. Zkus obnovit stránku.';console.error(e);}})();
+// Public diagnostic surface for deterministic gameplay checks, no hidden gameplay cheats.
+window.SvetlonosiGame={getState:()=>({mapId:state.mapId,task:state.task,hero:HEROES[state.hero].id,hp:state.hp,player:{...player},flags:{...state.flags},goal:eventFor(),paused:!!paused(),cinematic:cinematic?{kind:cinematic.kind,progress:Math.min(1,cinematic.age/cinematic.duration)}:null,pathCard:pathCard?{age:pathCard.age,origin:pathCard.origin,position:pathCardPoint(Math.min(pathCard.length,pathCard.age*180))}:null,light:{on:light,owner:'ernst',position:light?heroPosition('ernst'):null},forge:forge.state,ladder:ladder.state,construction:cinematic?.kind==='build_shelter'?constructionPose():null,battle:battle.state,camera:{...cam,speaker:dialog?.lines[dialog.index][0]||null},units:state.units,npcs:state.npcs,fight:activeFight,enemies:enemies.map(e=>({kind:e.kind,mode:e.mode,hp:e.hp,x:e.x,y:e.y})),journal:state.journal.length,finished:state.finished,audio:soundscape.state}),ready:()=>!loading,version:'1.11.0'};
 })();

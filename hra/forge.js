@@ -1,0 +1,21 @@
+'use strict';
+// A memory-and-placement task: reproduce the smith's ordered strikes, no timing cursor.
+window.createForgeGame=function(api){
+ const $=id=>document.getElementById(id),root=$('forgeGame'),canvas=$('forgeCanvas'),c=canvas.getContext('2d'),labels=['A','S','D'],recipes=[[0,2,1],[1,0,2,1],[2,0,1,2,0]];let s=null;
+ function paint(){if(!s)return;canvas.width=700;canvas.height=390;c.imageSmoothingEnabled=false;c.fillStyle='#182923';c.fillRect(0,0,700,390);c.fillStyle='#363e3a';c.fillRect(165,248,370,28);c.fillRect(275,276,150,62);c.fillRect(230,337,240,15);c.fillStyle='#7d8b7d';c.fillRect(165,229,370,19);c.beginPath();c.moveTo(165,229);c.lineTo(115,230);c.lineTo(165,250);c.fill();
+  const active=s.phase==='show'?s.sequence[Math.floor(s.age/.65)]:s.phase==='hit'?s.lastZone:-1;
+  for(let i=0;i<3;i++){const x=215+i*135;c.fillStyle=i===active?'#ffe9a4':'#665536';c.fillRect(x-48,197,96,32);c.fillStyle='#e99c4b';c.fillRect(x-43,210,86,8);c.fillStyle='#c8c0a3';c.font='bold 22px Georgia';c.textAlign='center';c.fillText(labels[i],x,289);if(i===active){c.strokeStyle='#edcd77';c.lineWidth=3;c.strokeRect(x-52,192,104,42);}}
+  const molten=s.phase==='pour',drop=molten?Math.min(1,s.age/1.1):1;c.fillStyle=molten?'#ffd36e':'#f8a24d';c.fillRect(187,218,Math.max(1,326*drop),8);c.fillRect(187,211,12,18);c.fillStyle='#d3b88a';c.font='17px Georgia';c.fillText('ŠPIČKA',215,321);c.fillText('DŘÍK',350,321);c.fillText('HLAVIČKA',485,321);
+  if(['hit','miss'].includes(s.phase)){const z=s.lastZone??1,x=215+z*135,p=Math.sin(Math.min(1,s.age/.28)*Math.PI);c.save();c.translate(x+20,90+p*88);c.rotate(-.35+p*.35);c.fillStyle='#9b7142';c.fillRect(-4,0,8,90);c.fillStyle='#a1aca2';c.fillRect(-27,-10,54,23);c.fillStyle='#d9dbc6';c.fillRect(-27,-10,54,5);c.restore();if(s.phase==='hit'&&p>.3){c.fillStyle='#ffcb5c';for(let i=0;i<8;i++)c.fillRect(x+Math.cos(i*2.7)*p*43,210-Math.abs(Math.sin(i*2.7))*p*40,4,4);}}
+  for(let i=0;i<s.nail;i++){c.fillStyle='#bdc4b0';c.fillRect(594+i*24,202,5,45);c.fillRect(587+i*24,198,19,6);}
+  c.textAlign='center';c.fillStyle='#d7c58d';c.font='20px Georgia';c.fillText(s.phase==='show'?'Zapamatuj si pořadí rozsvícených míst':s.phase==='ready'?'Zopakuj údery ve stejném pořadí':'',350,52);
+  $('forgeCount').textContent='HŘEBÍK '+(s.nail+1)+' / 3 · ÚDERY '+s.strikes+' / '+s.sequence.length;$('forgeStatus').textContent=s.message||({pour:'Odléváme polotovar…',show:'Sleduj kovadlinu. Každé rozsvícení je jeden úder.',ready:'Tvoje řada: A vlevo · S uprostřed · D vpravo.',quench:'Hotovo. Další hřebík…'}[s.phase]||'');$('forgeHit').disabled=s.phase!=='ready';for(let i=0;i<3;i++)$('forgeZone'+i).disabled=s.phase!=='ready';
+ }
+ function save(){api.save(s)}
+ function start(restored){s=restored?.version===2?JSON.parse(JSON.stringify(restored)):{version:2,nail:restored?.nail||0,strikes:0,phase:'pour',age:0,clock:0,message:'',sequence:[]};s.sequence=recipes[Math.min(2,s.nail)];root.hidden=false;paint();save()}
+ function hit(zone=s?.selected??1){if(!s||s.phase!=='ready')return;s.lastZone=zone;s.selected=zone;s.age=0;api.sfx?.('hammer');if(zone===s.sequence[s.strikes]){s.strikes++;s.phase='hit';s.message='Přesně. '+s.strikes+' / '+s.sequence.length;}else{s.phase='miss';s.strikes=0;s.message='Tady ne. Kovář ti pořadí ukáže znovu.';}paint();save()}
+ function update(dt){if(!s)return;s.age+=dt;s.clock+=dt;if(s.phase==='pour'&&s.age>=1.4){s.phase='show';s.age=0;s.message='';}else if(s.phase==='show'&&s.age>=s.sequence.length*.65+.35){s.phase='ready';s.age=0;}else if(s.phase==='hit'&&s.age>=.32){s.phase=s.strikes===s.sequence.length?'quench':'ready';s.age=0;s.message='';save();}else if(s.phase==='miss'&&s.age>=.75){s.phase='show';s.age=0;s.message='';save();}else if(s.phase==='quench'&&s.age>=.8){s.nail++;if(s.nail>=3){s=null;root.hidden=true;api.complete();return;}s.sequence=recipes[s.nail];s.strikes=0;s.phase='pour';s.age=0;s.message='';save();}paint()}
+ function key(k){const i=['a','s','d'].indexOf(k.toLowerCase());if(i>=0)hit(i);else if(['e',' ','Enter'].includes(k))hit();return true;}
+ $('forgeHit').onclick=()=>hit();for(let i=0;i<3;i++)$('forgeZone'+i).onclick=()=>hit(i);
+ return{start,hit,key,update,position:()=>s?.selected??1,get active(){return !!s},get state(){return s},hide(){s=null;root.hidden=true;}};
+};
