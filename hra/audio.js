@@ -19,14 +19,22 @@ window.createForestAudio=function(){
    for(let i=0;i<data.length;i++){const p=i/data.length,white=Math.random()*2-1;low=low*.72+white*.28;const envelope=Math.sin(Math.PI*Math.pow(p,.65))*Math.pow(1-p,1.4),grit=.55+.45*Math.sin(i/57)**2;data[i]=low*envelope*grit;}}
   const pitch=grass?Math.pow(2,2/12):1,source=ac.createBufferSource(),filter=ac.createBiquadFilter(),gain=ac.createGain();source.buffer=stepBuffer;source.playbackRate.value=pitch;filter.type='lowpass';filter.frequency.value=1050*pitch;filter.Q.value=.6;gain.gain.value=.18;source.connect(filter);filter.connect(gain);gain.connect(fx);source.onended=()=>{source.disconnect();filter.disconnect();gain.disconnect();};source.start(at);source.stop(at+duration/pitch+.01);
  }
+ // A brighter cloth-and-grit scrape, separate from the brown ambient noise.
+ let slideBuffer;
+ function slideFoley(at){if(!ac||!enabled)return;if(!slideBuffer){slideBuffer=ac.createBuffer(1,Math.ceil(ac.sampleRate*.62),ac.sampleRate);const data=slideBuffer.getChannelData(0);let smooth=0;for(let i=0;i<data.length;i++){const white=Math.random()*2-1;smooth=.65*smooth+.35*white;data[i]=white*.55+smooth*.45;}}
+  const source=ac.createBufferSource(),filter=ac.createBiquadFilter(),gain=ac.createGain();source.buffer=slideBuffer;filter.type='bandpass';filter.Q.value=.55;filter.frequency.setValueAtTime(1900,at);filter.frequency.exponentialRampToValueAtTime(850,at+.6);gain.gain.setValueAtTime(.0001,at);gain.gain.exponentialRampToValueAtTime(.20,at+.025);gain.gain.setTargetAtTime(.14,at+.08,.08);gain.gain.exponentialRampToValueAtTime(.0001,at+.62);source.connect(filter);filter.connect(gain);gain.connect(fx);source.onended=()=>{source.disconnect();filter.disconnect();gain.disconnect();};source.start(at);source.stop(at+.64);
+ }
  function loopNoise(bus,freq,type){const s=ac.createBufferSource(),f=ac.createBiquadFilter();s.buffer=noiseBuffer;s.loop=true;f.type=type;f.frequency.value=freq;f.Q.value=.4;s.connect(f);f.connect(bus);s.start();return f;}
  function init(){if(ac)return;const C=window.AudioContext||window.webkitAudioContext;if(!C)return;ac=new C();master=ac.createGain();const limiter=ac.createDynamicsCompressor();master.gain.value=0;master.connect(limiter);limiter.connect(ac.destination);music=ac.createGain();air=ac.createGain();water=ac.createGain();fx=ac.createGain();music.gain.value=.45;air.gain.value=.035;water.gain.value=0;fx.gain.value=.5;for(const b of [music,air,water,fx])b.connect(master);noiseBuffer=ac.createBuffer(1,ac.sampleRate*3,ac.sampleRate);const data=noiseBuffer.getChannelData(0);let brown=0;for(let i=0;i<data.length;i++){brown=(brown+Math.random()*.04-.02)/1.02;data[i]=brown*8;}windFilter=loopNoise(air,520,'lowpass');waterFilter=loopNoise(water,620,'lowpass');nextBeat=ac.currentTime+.05;nextBird=ac.currentTime+1;}
  function setEnabled(on){enabled=!!on;try{if(enabled)init();if(ac){if(enabled)ac.resume()?.catch?.(()=>{});master.gain.cancelScheduledValues(ac.currentTime);master.gain.setTargetAtTime(enabled?.65:0,ac.currentTime,.12);if(enabled){nextBeat=Math.max(nextBeat,ac.currentTime+.03);nextBird=ac.currentTime+1;}}}catch{}return enabled;}
  function bird(at=ac?.currentTime||0,count=2){for(let i=0;i<count;i++){tone(1500+i*210,at+i*.17,.14,.08,'sine',fx,2400+i*120);tone(2300+i*100,at+i*.17+.11,.12,.045,'sine',fx,1700);}}
  function sfx(name){if(!enabled||!ac)return;effects++;lastEffect=name;const t=ac.currentTime+.01;
   if(name==='jump'){noise(t,.17,.17,1700);tone(170,t,.19,.075,'sine',fx,390);}
+  else if(name==='meat_throw'){noise(t,.12,.1,1800);}
+  else if(name==='blue_feed'){tone(620,t,.12,.06,'sine',fx,900);tone(900,t+.12,.18,.05,'sine',fx,1200);}
+  else if(name==='meat_stolen'){noise(t,.09,.09,1600);tone(250,t,.1,.035,'triangle',fx,180);}
   else if(name==='land'){noise(t,.14,.15,650);}
-  else if(name==='slide'){noise(t,.48,.23,1200);noise(t+.12,.28,.12,1900);}
+  else if(name==='slide')slideFoley(t);
   else if(name==='impact'){noise(t,.32,.28,650);tone(85,t,.20,.10,'triangle',fx,32);}
   else if(name==='rumble'){noise(t,1.05,.26,210);tone(42,t,.9,.085,'sine',fx,26);}
   else if(name==='collapse'){for(let i=0;i<5;i++)noise(t+i*.14,.38,.16,280+i*140);}
