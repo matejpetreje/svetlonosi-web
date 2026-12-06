@@ -188,3 +188,6 @@ kbd{
 #sound{font:14px system-ui;padding:8px 12px;border-color:#85734c;white-space:nowrap}@media(max-width:600px){.hud{flex-wrap:wrap;gap:12px}.hud-right{flex-wrap:wrap}#sound{font-size:13px}}
 
 .main-menu-link{display:block;color:#e3ce94;font:16px Georgia;margin:16px auto;text-align:center;text-underline-offset:4px}.main-menu-link:focus-visible{outline:2px solid #e3ce94;outline-offset:5px}
+
+.sound-credit{display:block;text-align:center;margin:10px auto 0;color:#a49c86;font:12px/1.5 system-ui}.sound-credit a{color:inherit;text-underline-offset:3px}
+

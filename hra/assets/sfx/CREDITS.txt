@@ -1,0 +1,7 @@
+slide.wav
+Source: "ClothGlide" by Wavewire
+https://freesound.org/people/Wavewire/sounds/852892/
+License: Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+Changes: mono conversion to 22050 Hz, cropped 0.2–1.5 s, seamless crossfade,
+level adjustment. Used for the continuous cloth-on-ground sliding sound.

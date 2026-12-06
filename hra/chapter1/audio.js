@@ -3,7 +3,7 @@
 window.createRunnerAudio=function(scene){
  const sound=window.createForestAudio();let enabled=true,timer=null,active=false;
  try{enabled=localStorage.getItem('svetlonosi-sound')!=='off';}catch{}
- function tick(){const s=scene();sound.update({runner:['play','finish'].includes(s.phase)||s.phase==='cutscene'&&s.cutsceneTimer>=7.55,night:['handoff','gameover'].includes(s.phase)||s.phase==='cutscene'&&s.cutsceneTimer>=1.35,dialogue:s.phase==='chapter_title'});}
+ function tick(){const s=scene();sound.setSliding(s.phase==='play'&&s.sliding);sound.update({runner:['play','finish'].includes(s.phase)||s.phase==='cutscene'&&s.cutsceneTimer>=7.55,night:['handoff','gameover'].includes(s.phase)||s.phase==='cutscene'&&s.cutsceneTimer>=1.35,dialogue:s.phase==='chapter_title'});}
  function paint(){const b=document.getElementById('sound');if(b){b.textContent='Zvuk: '+(enabled?'zapnutý':'vypnutý');b.setAttribute('aria-label',enabled?'Vypnout zvuk':'Zapnout zvuk');}}
  function activate(){active=true;sound.setEnabled(enabled);if(timer===null)timer=window.setInterval(tick,100);paint();tick();}
  function toggle(){enabled=!enabled;try{localStorage.setItem('svetlonosi-sound',enabled?'on':'off');}catch{}if(active)sound.setEnabled(enabled);else if(enabled)activate();paint();}
@@ -11,3 +11,4 @@ window.createRunnerAudio=function(scene){
  paint();document.getElementById('sound').onclick=toggle;
  return{activate,toggle,tick,sfx:name=>sound.sfx(name),get state(){return{...sound.state,preference:enabled,scheduler:timer!==null};}};
 };
+

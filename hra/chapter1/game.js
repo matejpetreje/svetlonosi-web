@@ -186,8 +186,8 @@
   let cutsceneTimer = 0;
   let endQuestionTimeout = null;
   let chapterTitleTime = 0, handoffTime = 0, scoreCollapsed = false, didNavigate = false;
-  const runnerAudio=window.createRunnerAudio(()=>({phase,cutsceneTimer}));
-  let slideSoundTimer=0,footDistance=0,sceneSounds=new Set(),lastCountdown=null;
+  const runnerAudio=window.createRunnerAudio(()=>({phase,cutsceneTimer,sliding:player.state==='slide'}));
+  let footDistance=0,sceneSounds=new Set(),lastCountdown=null;
 
   const obstacles = [];
 
@@ -276,7 +276,7 @@
     finalObstaclePrepared = false;
     finishTimer = 0;
     cutsceneTimer = 0;
-    slideSoundTimer=0;footDistance=0;sceneSounds.clear();lastCountdown=null;
+    footDistance=0;sceneSounds.clear();lastCountdown=null;
     chapterTitleTime = 0; handoffTime = 0; scoreCollapsed = false; didNavigate = false;
     ui.finalScore.classList.remove("score-bridge"); ui.score.classList.remove("score-bridge"); ui.restartButton.hidden = false; ui.restartButton.disabled = false;
 
@@ -403,7 +403,7 @@
     if (!running || phase !== "play" || finishPending && score >= FINISH_SCORE && obstacles.length === 0) return;
 
     if (isOnGround() && player.state === "run") {
-      runnerAudio.sfx("slide");slideSoundTimer=.48;footDistance=0;
+      footDistance=0;
       player.state = "slide";
       player.slideTimer = Math.max(player.slideTimer, PHYSICS.minSlideTime);
       player.animTime = 0;
@@ -411,7 +411,6 @@
   }
 
   function update(dt) {
-    if(phase==='play'&&player.state==='slide'){slideSoundTimer-=dt;if(slideSoundTimer<=0){runnerAudio.sfx("slide");slideSoundTimer=.48;}}else slideSoundTimer=0;
     if((phase==='play'||phase==='finish'||phase==='cutscene'&&cutsceneTimer>=CUTSCENE.runStart)&&player.state==='run'&&isOnGround()){
       footDistance+=dt*(phase==='cutscene'?CUTSCENE.runSpeed:speed);if(footDistance>=90){runnerAudio.sfx('step_path');footDistance%=90;}
     }
@@ -505,7 +504,6 @@
         player.y = SCENE.groundY;
         player.vy = 0;
         if (keyState.down) {
-          runnerAudio.sfx("slide");slideSoundTimer=.48;
           player.state = "slide";
           player.slideTimer = PHYSICS.minSlideTime;
         } else {
@@ -1151,3 +1149,4 @@
     ui.startPanel.querySelector("p").textContent = "Nepodařilo se načíst herní assety. Spusť hru přes lokální HTTP server.";
   });
 })();
+
