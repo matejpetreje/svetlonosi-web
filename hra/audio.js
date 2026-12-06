@@ -1,6 +1,7 @@
 'use strict';
 // Original procedural score, with locally hosted recorded cloth foley for sliding.
 const forestSlideUrl=typeof document!=='undefined'&&document.currentScript?.src?new URL('assets/sfx/slide.wav',document.currentScript.src).href:null;
+const forestCollapseUrl=typeof document!=='undefined'&&document.currentScript?.src?new URL('assets/sfx/building-collapse.mp3',document.currentScript.src).href:null;
 window.createForestAudio=function(){
  let ac,master,music,air,water,fx,windFilter,waterFilter,noiseBuffer,enabled=false,mode='forest',nextBeat=0,beat=0,nextBird=0,nextHooper=0,nextBubble=0,notes=0,effects=0,waterLevel=0,lastEffect=null;
  const midi=n=>440*Math.pow(2,(n-69)/12);
@@ -26,9 +27,13 @@ window.createForestAudio=function(){
  function startSlideVoice(){if(slideVoice||!slideBuffer||!ac||!enabled)return;const at=ac.currentTime,source=ac.createBufferSource(),gain=ac.createGain();source.buffer=slideBuffer;source.loop=true;gain.gain.setValueAtTime(0,at);gain.gain.linearRampToValueAtTime(.124,at+.10);source.connect(gain);gain.connect(fx);slideVoice={source,gain};source.onended=()=>{source.disconnect();gain.disconnect();};source.start(at);}
  function setSliding(on){slideWanted=!!on;if(on){if(enabled){loadSlide();startSlideVoice();}return;}if(!slideVoice)return;const voice=slideVoice;slideVoice=null;const at=ac.currentTime;voice.gain.gain.cancelScheduledValues(at);voice.gain.gain.setValueAtTime(voice.gain.gain.value,at);voice.gain.gain.linearRampToValueAtTime(0,at+.14);voice.source.stop(at+.16);}
  function slideFoley(at){if(!ac||!enabled)return;loadSlide();if(!slideBuffer)return;const source=ac.createBufferSource(),gain=ac.createGain();source.buffer=slideBuffer;source.loop=true;gain.gain.setValueAtTime(0,at);gain.gain.linearRampToValueAtTime(.1,at+.12);gain.gain.setValueAtTime(.1,at+.75);gain.gain.linearRampToValueAtTime(0,at+1.15);source.connect(gain);gain.connect(fx);source.onended=()=>{source.disconnect();gain.disconnect();};source.start(at);source.stop(at+1.18);}
+ // Recorded falling timber and debris, replacing the short synthetic taps.
+ let collapseBuffer,collapseLoading=null;
+ function loadCollapse(){if(collapseLoading||!ac||!forestCollapseUrl||typeof fetch!=='function')return;collapseLoading=fetch(forestCollapseUrl).then(r=>{if(!r.ok)throw Error('Collapse sound unavailable');return r.arrayBuffer();}).then(b=>ac.decodeAudioData(b)).then(buffer=>{collapseBuffer=buffer;}).catch(()=>{collapseLoading=null;});}
+ function collapseFoley(at){if(!ac||!enabled)return;loadCollapse();if(!collapseBuffer)return;const source=ac.createBufferSource(),gain=ac.createGain(),duration=collapseBuffer.duration;source.buffer=collapseBuffer;gain.gain.setValueAtTime(0,at);gain.gain.linearRampToValueAtTime(.72,at+.04);gain.gain.setValueAtTime(.72,at+Math.max(.05,duration-.8));gain.gain.linearRampToValueAtTime(0,at+duration);source.connect(gain);gain.connect(fx);source.onended=()=>{source.disconnect();gain.disconnect();};source.start(at);source.stop(at+duration+.02);}
  function loopNoise(bus,freq,type){const s=ac.createBufferSource(),f=ac.createBiquadFilter();s.buffer=noiseBuffer;s.loop=true;f.type=type;f.frequency.value=freq;f.Q.value=.4;s.connect(f);f.connect(bus);s.start();return f;}
  function init(){if(ac)return;const C=window.AudioContext||window.webkitAudioContext;if(!C)return;ac=new C();master=ac.createGain();const limiter=ac.createDynamicsCompressor();master.gain.value=0;master.connect(limiter);limiter.connect(ac.destination);music=ac.createGain();air=ac.createGain();water=ac.createGain();fx=ac.createGain();music.gain.value=.45;air.gain.value=.035;water.gain.value=0;fx.gain.value=.5;for(const b of [music,air,water,fx])b.connect(master);noiseBuffer=ac.createBuffer(1,ac.sampleRate*3,ac.sampleRate);const data=noiseBuffer.getChannelData(0);let brown=0;for(let i=0;i<data.length;i++){brown=(brown+Math.random()*.04-.02)/1.02;data[i]=brown*8;}windFilter=loopNoise(air,520,'lowpass');waterFilter=loopNoise(water,620,'lowpass');nextBeat=ac.currentTime+.05;nextBird=ac.currentTime+1;}
- function setEnabled(on){if(!on)setSliding(false);enabled=!!on;try{if(enabled){init();loadSlide();}if(ac){if(enabled)ac.resume()?.catch?.(()=>{});master.gain.cancelScheduledValues(ac.currentTime);master.gain.setTargetAtTime(enabled?.65:0,ac.currentTime,.12);if(enabled){nextBeat=Math.max(nextBeat,ac.currentTime+.03);nextBird=ac.currentTime+1;}}}catch{}return enabled;}
+ function setEnabled(on){if(!on)setSliding(false);enabled=!!on;try{if(enabled){init();loadSlide();loadCollapse();}if(ac){if(enabled)ac.resume()?.catch?.(()=>{});master.gain.cancelScheduledValues(ac.currentTime);master.gain.setTargetAtTime(enabled?.65:0,ac.currentTime,.12);if(enabled){nextBeat=Math.max(nextBeat,ac.currentTime+.03);nextBird=ac.currentTime+1;}}}catch{}return enabled;}
  function bird(at=ac?.currentTime||0,count=2){for(let i=0;i<count;i++){tone(1500+i*210,at+i*.17,.14,.08,'sine',fx,2400+i*120);tone(2300+i*100,at+i*.17+.11,.12,.045,'sine',fx,1700);}}
  function sfx(name){if(!enabled||!ac)return;effects++;lastEffect=name;const t=ac.currentTime+.01;
   if(name==='jump'){noise(t,.17,.17,1700);tone(170,t,.19,.075,'sine',fx,390);}
@@ -39,7 +44,7 @@ window.createForestAudio=function(){
   else if(name==='slide')slideFoley(t);
   else if(name==='impact'){noise(t,.32,.28,650);tone(85,t,.20,.10,'triangle',fx,32);}
   else if(name==='rumble'){noise(t,1.05,.26,210);tone(42,t,.9,.085,'sine',fx,26);}
-  else if(name==='collapse'){for(let i=0;i<5;i++)noise(t+i*.14,.38,.16,280+i*140);}
+  else if(name==='collapse')collapseFoley(t);
   else if(name==='fog'){noise(t,.9,.09,1000);tone(220,t,.8,.025,'sine',fx,110);}
   else if(name==='hero_switch'){for(let i=0;i<3;i++)tone(midi(62+i*5),t+i*.11,.34,.06,'triangle',fx);}
   else if(name==='obstacle_pass'){noise(t,.12,.06,1450);}

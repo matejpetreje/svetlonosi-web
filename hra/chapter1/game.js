@@ -473,7 +473,7 @@
 
   function updateCutscene(dt) {
     cutsceneTimer += dt;
-    for(const [at,name] of [[CUTSCENE.fogInStart,'fog'],[CUTSCENE.quakeStart,'rumble'],[CUTSCENE.ruinsSwap,'collapse'],[CUTSCENE.deathStart,'land'],[CUTSCENE.getUpStart,'slide'],[CUTSCENE.runStart,'hero_switch']])if(cutsceneTimer>=at&&!sceneSounds.has(name)){sceneSounds.add(name);runnerAudio.sfx(name);}
+    for(const [at,name] of [[CUTSCENE.fogInStart,'fog'],[CUTSCENE.quakeStart,'rumble'],[CUTSCENE.ruinsSwap,'collapse'],[CUTSCENE.deathStart,'land'],[CUTSCENE.runStart,'hero_switch']])if(cutsceneTimer>=at&&!sceneSounds.has(name)){sceneSounds.add(name);runnerAudio.sfx(name);}
     player.animTime += dt;
 
     if (cutsceneTimer >= CUTSCENE.end) {

@@ -5,3 +5,12 @@ License: Creative Commons Attribution 4.0 International
 https://creativecommons.org/licenses/by/4.0/
 Changes: mono conversion to 22050 Hz, cropped 0.2–1.5 s, seamless crossfade,
 level adjustment. Used for the continuous cloth-on-ground sliding sound.
+
+
+building-collapse.mp3
+Source: "R29-04-Crashing Collapse of Wood Building.wav" by craigsmith
+https://freesound.org/people/craigsmith/sounds/487142/
+License: CC0 1.0 Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/
+Changes: cropped to 5.8 seconds, mono 22050 Hz, filtering, level adjustment,
+soft fades and MP3 encoding. Falling timber and debris during the inn collapse.
