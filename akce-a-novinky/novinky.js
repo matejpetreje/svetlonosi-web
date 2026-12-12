@@ -107,13 +107,20 @@ function eventDateLabel(event) {
   return start + ' – ' + dateLabel(event.endDate);
 }
 
-function eventList(posts, emptyMessage) {
+function eventList(posts, emptyMessage, showCovers = false) {
   if (!posts.length) return element('p', emptyMessage, 'news-empty');
   const list = element('ul', '', 'news-event-items');
   for (const post of posts) {
     const item = element('li');
-    item.append(dateTime(post.event.startDate, eventDateLabel(post.event)), postLink(post));
-    if (post.event.location) item.append(element('small', post.event.location));
+    const copy = element('div');
+    copy.append(dateTime(post.event.startDate, eventDateLabel(post.event)), postLink(post));
+    if (post.event.location) copy.append(element('small', post.event.location));
+    const cover = showCovers ? postImage(post.cover) : null;
+    if (cover) {
+      item.classList.add('news-event-with-cover');
+      item.append(cover);
+    }
+    item.append(copy);
     list.append(item);
   }
   return list;
@@ -128,8 +135,8 @@ function setUpEvents(events) {
   const chronological = [...events].sort((a, b) => a.event.startDate.localeCompare(b.event.startDate));
   const upcoming = chronological.filter(post => !isPast(post));
   const past = chronological.filter(isPast).reverse();
-  document.querySelector('#upcoming-events').append(eventList(upcoming, 'Další termíny zatím nejsou oznámené.'));
-  document.querySelector('#past-events').append(eventList(past, 'V archivu zatím nejsou žádné akce.'));
+  document.querySelector('#upcoming-events').append(eventList(upcoming, 'Další termíny zatím nejsou oznámené.', true));
+  document.querySelector('#past-events').append(eventList(past, 'V archivu zatím nejsou žádné akce.', true));
 
   function eventsOn(day) {
     return chronological.filter(({ event }) => day >= event.startDate && day <= (event.endDate || event.startDate));
