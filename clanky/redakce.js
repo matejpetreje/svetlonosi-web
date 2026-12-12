@@ -297,8 +297,9 @@ async function uploadFiles(uploads, stored, userId) {
     const extension = kind === 'image' ? imageTypes[file.type] : 'html';
     const path = userId + '/' + crypto.randomUUID() + '.' + extension;
     stored.push(path);
-    const { error } = await admin.storage.from(mediaBucket).upload(path, file, {
-      contentType: kind === 'image' ? file.type : 'text/plain',
+    const body = kind === 'image' ? file : new Blob([file], { type: 'text/plain' });
+    const { error } = await admin.storage.from(mediaBucket).upload(path, body, {
+      contentType: body.type,
       upsert: false
     });
     if (error) throw error;
