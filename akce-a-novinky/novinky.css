@@ -289,7 +289,17 @@
   border-radius: 6px;
   background: #151519;
 }
-.news-embed iframe.news-instagram-frame { min-height: 490px; max-width: 500px; }
+.news-instagram { margin: 22px 0; max-width: 600px; }
+.news-instagram h2 { margin: 0 0 14px; }
+.news-instagram iframe {
+  display: block;
+  width: 100%;
+  height: clamp(620px, 145vw, 960px);
+  border: 0;
+  border-radius: 8px;
+}
+.news-instagram .news-embed-fallback { margin: 9px 0 0; }
+
 .news-embed-fallback { display: inline-block; margin: 8px 12px; color: var(--news-gold); }
 .news-visually-hidden {
   position: absolute;
@@ -323,7 +333,7 @@
 
 .news-powerpoint > .btn { margin-right: 8px; }
 .news-powerpoint .news-empty { margin-top: 8px; }
-.news-powerpoint-viewer { margin-bottom: 12px; }
-.news-powerpoint-slide img { display: block; height: auto; max-width: 100%; margin-inline: auto; border-radius: 6px; }
-.news-powerpoint-controls { display: flex; justify-content: center; align-items: center; gap: 8px; margin-top: 9px; }
-.news-powerpoint-controls button:disabled { opacity: .55; cursor: default; }
+.news-powerpoint-viewer { display: grid; gap: 18px; margin-top: 17px; }
+.news-detail .news-powerpoint-slide { width: 100%; margin: 0; }
+.news-detail .news-powerpoint-slide img { display: block; width: 100%; height: auto; max-height: none; border-radius: 6px; }
+.news-detail .news-powerpoint-slide img:not([src]) { aspect-ratio: 16 / 9; background: var(--news-card); }

@@ -259,62 +259,67 @@ function resourceLink(url, label, className) {
   return link;
 }
 
+function resizeInstagram(frame, origin) {
+  window.addEventListener('message', event => {
+    if (event.origin !== origin || event.source !== frame.contentWindow) return;
+    let message;
+    try {
+      message = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+    } catch {
+      return;
+    }
+    const height = message?.details?.height;
+    if (message?.type === 'MEASURE' && Number.isFinite(height) && height >= 100 && height <= 12000) {
+      frame.style.height = Math.ceil(height) + 'px';
+    }
+  });
+}
+
 function embed(block) {
   const fromStorage = block.type === 'presentation' && Boolean(block.media);
   const url = block.url && publicUrl(block.url);
   if (!url && !fromStorage) return null;
+
   const instagram = block.type === 'instagram';
   const post = /^\/(p|reel|tv)\/([A-Za-z0-9_-]+)\/?$/.exec(url?.pathname || '');
   const googleSlides = url?.origin === 'https://docs.google.com' &&
     /^\/presentation\/d\/(?:e\/)?[\w-]+\/(?:embed|pub)\/?$/.test(url.pathname);
   const uploadedPresentation = url?.origin === location.origin &&
     /^\/akce-a-novinky\/media\/prezentace\/[\w/-]+\.html$/.test(url.pathname);
-
-  let source = url?.href;
-  if (instagram && ['https://www.instagram.com', 'https://instagram.com'].includes(url.origin) && post) {
-    source = `https://www.instagram.com/${post[1]}/${post[2]}/embed/`;
-  } else if (instagram || (!fromStorage && !googleSlides && !uploadedPresentation)) {
-    return null;
-  }
+  if (instagram && (!post || !['https://www.instagram.com', 'https://instagram.com'].includes(url.origin))) return null;
+  if (!instagram && !fromStorage && !googleSlides && !uploadedPresentation) return null;
 
   const title = block.title || (instagram ? 'Příspěvek na Instagramu' : 'Interaktivní prezentace');
-  const wrapper = element('section', '', 'news-embed');
-  const button = element('button', instagram ? 'Načíst příspěvek' : 'Spustit prezentaci', 'btn');
-  button.type = 'button';
-  wrapper.append(element('h2', title), button);
-  if (instagram || googleSlides) {
-    wrapper.append(resourceLink(url, instagram ? 'Otevřít na Instagramu' : 'Otevřít v Prezentacích Google', 'news-embed-fallback'));
-  }
-  const message = element('p', '', 'news-empty');
-  message.setAttribute('role', 'status');
-  wrapper.append(message);
-  button.addEventListener('click', async () => {
-    button.disabled = true;
-    message.textContent = '';
-    try {
-      const frame = element('iframe');
-      frame.title = title;
-      frame.referrerPolicy = 'strict-origin-when-cross-origin';
-      frame.allowFullscreen = !instagram;
-      if (uploadedPresentation || fromStorage) frame.setAttribute('sandbox', 'allow-scripts');
-      if (instagram) frame.className = 'news-instagram-frame';
-      if (fromStorage) {
-        const file = await downloadAttachment(mediaClient, block.media);
-        const content = await file.text();
-        frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'">` + content;
-      } else {
-        frame.src = source;
-      }
-      frame.tabIndex = 0;
+  const wrapper = element('section', '', instagram ? 'news-instagram' : 'news-embed');
+  const frame = element('iframe');
+  frame.title = title;
+  frame.referrerPolicy = 'strict-origin-when-cross-origin';
+  frame.allowFullscreen = true;
+  wrapper.append(element('h2', title));
+
+  if (instagram) {
+    const source = new URL(`https://www.instagram.com/${post[1]}/${post[2]}/embed/captioned/`);
+    source.search = new URLSearchParams({ cr: '1', v: '14', rd: location.origin });
+    frame.setAttribute('scrolling', 'no');
+    frame.src = source.href;
+    resizeInstagram(frame, source.origin);
+    wrapper.append(frame, resourceLink(url, 'Otevřít na Instagramu', 'news-embed-fallback'));
+  } else if (fromStorage) {
+    const message = element('p', 'Načítám prezentaci…', 'news-empty');
+    message.setAttribute('role', 'status');
+    wrapper.append(message);
+    frame.setAttribute('sandbox', 'allow-scripts');
+    downloadAttachment(mediaClient, block.media).then(file => file.text()).then(content => {
+      frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'">` + content;
+      message.remove();
       wrapper.append(frame);
-      button.hidden = true;
-      frame.focus();
-    } catch {
-      message.textContent = 'Prezentaci se nepodařilo načíst. Zkus to znovu.';
-    } finally {
-      button.disabled = false;
-    }
-  });
+    }).catch(() => { message.textContent = 'Prezentaci se nepodařilo načíst.'; });
+  } else {
+    if (uploadedPresentation) frame.setAttribute('sandbox', 'allow-scripts');
+    frame.src = url.href;
+    wrapper.append(frame);
+    if (googleSlides) wrapper.append(resourceLink(url, 'Otevřít v Prezentacích Google', 'news-embed-fallback'));
+  }
   return wrapper;
 }
 
@@ -359,40 +364,56 @@ function powerpoint(block) {
     }
   });
 
-  if (slides.length) {
-    const start = element('button', 'Prohlédnout snímky', 'btn primary');
-    start.type = 'button';
-    const viewer = element('div', '', 'news-powerpoint-viewer');
-    viewer.hidden = true;
-    const slide = element('div', '', 'news-powerpoint-slide');
-    const controls = element('div', '', 'news-powerpoint-controls');
-    const previous = element('button', '← Předchozí', 'btn');
-    const next = element('button', 'Další →', 'btn');
-    previous.type = next.type = 'button';
-    const position = element('span');
-    position.setAttribute('aria-live', 'polite');
-    let current = 0;
-    function showSlide(index) {
-      current = index;
-      slide.replaceChildren(postImage({ media: slides[index], alt: title + ' · snímek ' + (index + 1) }));
-      position.textContent = (index + 1) + ' / ' + slides.length;
-      previous.disabled = index === 0;
-      next.disabled = index === slides.length - 1;
-    }
-    start.addEventListener('click', () => {
-      viewer.hidden = false;
-      start.hidden = true;
-      showSlide(0);
-      (next.disabled ? download : next).focus();
-    });
-    previous.addEventListener('click', () => showSlide(current - 1));
-    next.addEventListener('click', () => showSlide(current + 1));
-    controls.append(previous, position, next);
-    viewer.append(slide, controls);
-    section.append(start, viewer);
-  }
   section.append(download, downloadMessage);
+  const viewer = element('div', '', 'news-powerpoint-viewer');
+  section.append(viewer);
+  if (slides.length) {
+    slides.forEach((path, index) => {
+      const figure = element('figure', '', 'news-powerpoint-slide');
+      const image = element('img');
+      image.alt = title + ' · snímek ' + (index + 1);
+      image.decoding = 'async';
+      const label = element('figcaption', 'Snímek ' + (index + 1) + ' / ' + slides.length);
+      figure.append(image, label);
+      viewer.append(figure);
+    });
+    loadPowerPointSlides(block.media, slides, viewer);
+  } else {
+    viewer.append(element('p', 'Tato prezentace nemá připravené webové náhledy.', 'news-empty'));
+  }
   return section;
+}
+
+async function loadPowerPointSlides(mediaPath, paths, viewer) {
+  const images = viewer.querySelectorAll('img');
+  let corrected = new Map();
+  try {
+    const { data, error } = await mediaClient.from('clanky_presentation_renders')
+      .select('slide_number,webp').eq('presentation_path', mediaPath).order('slide_number');
+    if (!error) corrected = new Map(data.map(row => [row.slide_number, row.webp]));
+  } catch {
+    // Unrepaired presentations can still use their previews from Storage.
+  }
+
+  await Promise.all(paths.map(async (path, index) => {
+    const image = images[index];
+    try {
+      const hex = corrected.get(index + 1);
+      let file;
+      if (hex?.startsWith('\\x')) {
+        const bytes = Uint8Array.from(hex.slice(2).match(/../g) || [], pair => parseInt(pair, 16));
+        file = new Blob([bytes], { type: 'image/webp' });
+      } else {
+        file = await downloadAttachment(mediaClient, path);
+      }
+      const source = URL.createObjectURL(file);
+      image.addEventListener('load', () => URL.revokeObjectURL(source), { once: true });
+      image.addEventListener('error', () => URL.revokeObjectURL(source), { once: true });
+      image.src = source;
+    } catch {
+      image.replaceWith(element('p', 'Snímek se nepodařilo načíst.', 'news-empty'));
+    }
+  }));
 }
 
 function contentBlock(block) {
