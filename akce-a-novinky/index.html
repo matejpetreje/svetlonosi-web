@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Akce a novinky — Světlonoši</title>
+  <meta name="description" content="Novinky, pozvánky a kalendář akcí Světlonošů.">
+  <link rel="icon" type="image/png" href="/assets/favicon.png?v=lucerna">
+  <link rel="stylesheet" href="/styles.css?v=20261112-home-channels">
+  <link rel="stylesheet" href="./novinky.css">
+  <script type="module" src="./novinky.js"></script>
+</head>
+<body class="news-page">
+  <header>
+    <div class="container nav">
+      <a class="brand" href="/">
+        <img class="brand-logo" src="/assets/logo_svetlonosi.png?v=lucerna" alt="">
+        <span class="brand-wordmark">SVĚTLO<span>NOŠI</span></span>
+      </a>
+      <nav aria-label="Hlavní navigace">
+        <a href="/">Domů</a>
+        <a href="/#stream">Stream</a>
+        <a href="/kampane/">Kampaně</a>
+        <a href="./" aria-current="page">Akce a novinky</a>
+        <a href="/jiskry/">Jiskry</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div id="overview">
+      <section class="news-hero">
+        <div class="container">
+          <h1>Akce a novinky</h1>
+          <p>Pozvánky na společná setkání, ohlédnutí za akcemi a novinky ze světa Světlonošů.</p>
+          <a class="btn primary news-calendar-jump" href="#kalendar">Přejít ke kalendáři <span aria-hidden="true">↓</span></a>
+        </div>
+      </section>
+
+      <div class="container news-layout">
+        <section class="news-feed" aria-labelledby="news-heading">
+          <h2 id="news-heading">Novinky</h2>
+          <form class="news-filters" role="search" id="news-filters">
+            <label>
+              <span>Vyhledávání</span>
+              <input id="news-search" type="search" placeholder="Název nebo kategorie">
+            </label>
+            <label>
+              <span>Kategorie</span>
+              <select id="news-category"><option value="">Všechny</option></select>
+            </label>
+          </form>
+          <p class="news-visually-hidden" id="news-results" role="status"></p>
+          <div class="news-cards" id="news-cards"></div>
+        </section>
+
+        <aside class="news-events" aria-labelledby="events-heading">
+          <h2 id="events-heading">Akce</h2>
+          <section class="news-calendar" id="kalendar" aria-labelledby="calendar-heading">
+            <h3 id="calendar-heading">Kalendář</h3>
+            <div class="calendar-controls">
+              <button type="button" id="calendar-prev" aria-label="Předchozí měsíc">←</button>
+              <p id="calendar-month" aria-live="polite"></p>
+              <button type="button" id="calendar-next" aria-label="Následující měsíc">→</button>
+            </div>
+            <table class="calendar-grid" aria-labelledby="calendar-month">
+              <thead><tr>
+                <th scope="col">Po</th><th scope="col">Út</th><th scope="col">St</th>
+                <th scope="col">Čt</th><th scope="col">Pá</th><th scope="col">So</th><th scope="col">Ne</th>
+              </tr></thead>
+              <tbody id="calendar-days"></tbody>
+            </table>
+            <button class="calendar-today" type="button" id="calendar-today">Dnes</button>
+            <div class="calendar-agenda" id="calendar-agenda" aria-live="polite"></div>
+          </section>
+          <section class="news-event-list" aria-labelledby="upcoming-heading">
+            <h3 id="upcoming-heading">Nadcházející</h3>
+            <div id="upcoming-events"></div>
+          </section>
+          <section class="news-event-list" aria-labelledby="past-heading">
+            <h3 id="past-heading">Proběhlé</h3>
+            <div id="past-events"></div>
+          </section>
+        </aside>
+      </div>
+    </div>
+
+    <section id="post-detail" class="container news-detail" aria-label="Detail příspěvku" hidden></section>
+    <noscript><p class="container news-empty">Pro seznam novinek a kalendář zapni JavaScript.</p></noscript>
+  </main>
+
+  <footer>
+    <div class="container footer">
+      <span>© 2026 Světlonoši</span>
+      <div><a href="/privacy.html">Ochrana soukromí</a><a href="/terms.html">Podmínky</a></div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,56 @@
+[
+  {
+    "slug": "fantasticka-knihovna-dobruska",
+    "type": "event",
+    "title": "Fantastická knihovna v Dobrušce",
+    "category": "Besedy",
+    "author": "Světlonoši",
+    "publishedAt": "2026-12-12",
+    "showInNews": true,
+    "summary": "Beseda o stolních hrách na hrdiny v Městské knihovně Dobruška.",
+    "event": {
+      "startDate": "2026-12-12",
+      "endsAt": "2026-12-12T17:00:00+01:00",
+      "location": "Městská knihovna Dobruška, Na Budíně 850"
+    },
+    "blocks": [
+      {
+        "type": "text",
+        "text": "Na programu Fantastické knihovny v Dobrušce jsme měli besedu Úvod do světa D&D. Byla určená všem, kdo chtějí zjistit, jak fungují stolní hry na hrdiny a jak se do nich pustit."
+      },
+      {
+        "type": "link",
+        "url": "https://www.mestodobruska.cz/e_download.php?file=%2Fdata%2Feditor%2F2622cs_13.pdf&original=DZ_11-2026_web.pdf#page=15",
+        "label": "Program Fantastické knihovny"
+      }
+    ]
+  },
+  {
+    "slug": "hra-717",
+    "type": "article",
+    "title": "Zahraj si Hru 717",
+    "category": "Hry",
+    "author": "Světlonoši",
+    "publishedAt": "2026-12-12",
+    "summary": "Příběh družiny ze Světa 717 si můžeš zahrát přímo v prohlížeči.",
+    "cover": {
+      "src": "/assets/kampane/svet-717/mapa.webp",
+      "alt": "Mapa kampaně Svět 717"
+    },
+    "blocks": [
+      {
+        "type": "text",
+        "text": "Ve Hře 717 se vydáš po stopách družiny z naší kampaně. Prozkoumej, co skrývá mlha, a vystřídej postavy podle toho, čí schopnosti zrovna potřebuješ."
+      },
+      {
+        "type": "text",
+        "text": "Na stránce kampaně Svět 717 najdeš po přihlášení tlačítko Hrát Hru 717."
+      },
+      {
+        "type": "link",
+        "url": "/kampane/svet-717/",
+        "label": "Otevřít kampaň Svět 717"
+      }
+    ]
+  }
+]
