@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Redakce — Světlonoši</title>
+  <link rel="icon" href="/assets/favicon.png?v=lucerna">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="./redakce.css">
+  <script type="module" src="./redakce.js"></script>
+</head>
+<body class="editor-page">
+  <header>
+    <div class="container nav">
+      <a class="brand" href="/"><img class="brand-logo" src="/assets/logo_svetlonosi.png?v=lucerna" alt="">SVĚTLONOŠI</a>
+      <nav aria-label="Hlavní navigace">
+        <a href="/akce-a-novinky/">Akce a novinky</a>
+        <a href="./" aria-current="page">Redakce</a>
+        <a href="/jiskry/sin-slavy/">Síň slávy</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container editor-shell">
+    <h1>Redakce</h1>
+    <div id="access" class="editor-panel">
+      <p id="access-message" role="status">Ověřuji přístup…</p>
+      <button id="sign-in" class="btn primary" type="button" data-account-open hidden>Přihlásit se</button>
+    </div>
+
+    <div id="workspace" class="editor-layout" hidden>
+      <aside class="editor-panel editor-library" aria-labelledby="library-heading">
+        <div class="editor-toolbar">
+          <h2 id="library-heading">Příspěvky</h2>
+          <button class="btn primary" id="new-post" type="button">Přidat</button>
+        </div>
+        <label>Vyhledávání<input type="search" id="library-search" placeholder="Název, autor nebo kategorie"></label>
+        <label>Stav<select id="library-status">
+          <option value="">Všechny</option>
+          <option value="draft">Koncepty</option>
+          <option value="published">Vydané</option>
+          <option value="scheduled">Naplánované</option>
+          <option value="archived">Stažené</option>
+        </select></label>
+        <div id="post-list" class="editor-post-list"></div>
+      </aside>
+
+      <section class="editor-panel" aria-labelledby="edit-heading">
+        <h2 id="edit-heading">Nový příspěvek</h2>
+        <form id="post-form">
+          <div class="editor-grid">
+            <label>Typ<select id="post-type"><option value="article">Novinka</option><option value="event">Akce</option></select></label>
+            <label>Stav<select id="post-status">
+              <option value="draft">Koncept</option>
+              <option value="published">Vydat / naplánovat</option>
+              <option value="archived">Stáhnout z webu</option>
+            </select></label>
+          </div>
+          <label>Název<input id="post-title" maxlength="150" required></label>
+          <label>Krátký popis<textarea id="post-summary" rows="2" maxlength="400"></textarea></label>
+          <div class="editor-grid editor-grid-three">
+            <label>Autor<input id="post-author" maxlength="80" value="Světlonoši"></label>
+            <label>Kategorie<input id="post-category" list="categories" maxlength="60"><datalist id="categories"></datalist></label>
+            <label>Datum vydání<input id="post-date" type="date" required></label>
+          </div>
+          <fieldset id="event-fields" hidden>
+            <legend>Termín akce</legend>
+            <div class="editor-grid editor-grid-event">
+              <label>Začátek<input id="event-start" type="date"></label>
+              <label>Od<input id="event-start-time" type="time"></label>
+              <label>Konec<input id="event-end" type="date"></label>
+              <label>Do<input id="event-end-time" type="time"></label>
+            </div>
+            <label>Místo<input id="event-location" maxlength="180"></label>
+            <label class="editor-checkbox"><input id="show-news" type="checkbox"> Zobrazit také v Novinkách</label>
+          </fieldset>
+          <fieldset>
+            <legend>Úvodní obrázek</legend>
+            <div id="cover-field"></div>
+          </fieldset>
+          <fieldset>
+            <legend>Obsah</legend>
+            <div id="blocks" class="editor-blocks"></div>
+            <div class="editor-add">
+              <label><span>Typ bloku</span><select id="block-type">
+                <option value="text">Text</option>
+                <option value="heading">Nadpis</option>
+                <option value="image">Obrázek</option>
+                <option value="link">Odkaz</option>
+                <option value="instagram">Instagram</option>
+                <option value="presentation">Prezentace</option>
+              </select></label>
+              <button id="add-block" class="btn" type="button">Přidat blok</button>
+            </div>
+          </fieldset>
+          <div class="editor-toolbar editor-actions">
+            <div>
+              <button class="btn primary" id="save-post" type="submit">Uložit</button>
+              <a class="btn" id="preview-post" target="_blank" rel="noopener" hidden>Náhled uložené verze ↗</a>
+              <a class="btn" id="live-post" target="_blank" rel="noopener" hidden>Na webu ↗</a>
+            </div>
+            <button class="btn editor-delete" type="button" id="delete-post" hidden>Smazat</button>
+          </div>
+          <p id="save-message" role="status"></p>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <footer><div class="container footer"><span>© Světlonoši</span><a href="/akce-a-novinky/">Zpět na Akce a novinky</a></div></footer>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/js/supabase-config.js"></script>
+  <script src="/js/account.js?v=20260929-login-gate"></script>
+</body>
+</html>

@@ -1,3 +1,5 @@
+import { downloadAttachment, editorialClient, fields, loadPosts, postFromRow, pragueToday } from '/js/clanky-data.js?v=1';
+
 const overview = document.querySelector('#overview');
 const detail = document.querySelector('#post-detail');
 const archive = document.querySelector('#post-archive');
@@ -9,11 +11,13 @@ const cards = document.querySelector('#news-cards');
 const results = document.querySelector('#news-results');
 const calendarDays = document.querySelector('#calendar-days');
 const agenda = document.querySelector('#calendar-agenda');
-const pragueDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Prague' });
+const pragueTime = new Intl.DateTimeFormat('cs-CZ', { timeZone: 'Europe/Prague', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const humanDate = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'long', timeZone: 'UTC' });
 const shortMonth = new Intl.DateTimeFormat('cs-CZ', { month: 'short', timeZone: 'UTC' });
 const humanMonth = new Intl.DateTimeFormat('cs-CZ', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-const today = pragueDate.format(new Date());
+const today = pragueToday();
+let mediaClient;
+const imageSources = new Map();
 let selectedDay = today;
 let visibleMonth = new Date(today.slice(0, 7) + '-01T00:00:00Z');
 
@@ -60,12 +64,19 @@ function postMeta(post, hidePublicationDate = false) {
 
 function postImage(image) {
   const source = image?.src && publicUrl(image.src);
-  if (!source) return null;
+  if (!source && !image?.media) return null;
   const node = element('img');
-  node.src = source.href;
   node.alt = image.alt || '';
   node.loading = 'lazy';
   node.decoding = 'async';
+  if (image.media) {
+    if (!imageSources.has(image.media)) {
+      imageSources.set(image.media, downloadAttachment(mediaClient, image.media).then(URL.createObjectURL));
+    }
+    imageSources.get(image.media).then(url => { node.src = url; }).catch(() => { node.hidden = true; });
+  } else {
+    node.src = source.href;
+  }
   return node;
 }
 
@@ -140,8 +151,10 @@ function setUpArchive(posts, showEvents) {
 
 function eventDateLabel(event) {
   const start = dateLabel(event.startDate);
-  if (!event.endDate || event.endDate === event.startDate) return start;
-  return start + ' – ' + dateLabel(event.endDate);
+  const from = start + (event.startTime ? ' v ' + event.startTime : '');
+  const lastDay = event.endDate && event.endDate !== event.startDate ? dateLabel(event.endDate) : '';
+  const until = [lastDay, event.endTime].filter(Boolean).join(' ');
+  return until ? from + ' – ' + until : from;
 }
 
 function eventList(posts, emptyMessage, showCovers = false) {
@@ -165,7 +178,8 @@ function eventList(posts, emptyMessage, showCovers = false) {
 
 function isPast({ event }) {
   if (event.endsAt) return Date.parse(event.endsAt) <= Date.now();
-  return (event.endDate || event.startDate) < today;
+  const endDate = event.endDate || event.startDate;
+  return endDate < today || (endDate === today && Boolean(event.endTime) && event.endTime <= pragueTime.format(new Date()));
 }
 
 function setUpCalendar(chronological, upcoming) {
@@ -246,19 +260,20 @@ function resourceLink(url, label, className) {
 }
 
 function embed(block) {
-  const url = publicUrl(block.url);
-  if (!url) return null;
+  const fromStorage = block.type === 'presentation' && Boolean(block.media);
+  const url = block.url && publicUrl(block.url);
+  if (!url && !fromStorage) return null;
   const instagram = block.type === 'instagram';
-  const post = /^\/(p|reel|tv)\/([A-Za-z0-9_-]+)\/?$/.exec(url.pathname);
-  const googleSlides = url.origin === 'https://docs.google.com' &&
+  const post = /^\/(p|reel|tv)\/([A-Za-z0-9_-]+)\/?$/.exec(url?.pathname || '');
+  const googleSlides = url?.origin === 'https://docs.google.com' &&
     /^\/presentation\/d\/(?:e\/)?[\w-]+\/(?:embed|pub)\/?$/.test(url.pathname);
-  const uploadedPresentation = url.origin === location.origin &&
+  const uploadedPresentation = url?.origin === location.origin &&
     /^\/akce-a-novinky\/media\/prezentace\/[\w/-]+\.html$/.test(url.pathname);
 
-  let source = url.href;
+  let source = url?.href;
   if (instagram && ['https://www.instagram.com', 'https://instagram.com'].includes(url.origin) && post) {
     source = `https://www.instagram.com/${post[1]}/${post[2]}/embed/`;
-  } else if (instagram || (!googleSlides && !uploadedPresentation)) {
+  } else if (instagram || (!fromStorage && !googleSlides && !uploadedPresentation)) {
     return null;
   }
 
@@ -270,19 +285,36 @@ function embed(block) {
   if (instagram || googleSlides) {
     wrapper.append(resourceLink(url, instagram ? 'Otevřít na Instagramu' : 'Otevřít v Prezentacích Google', 'news-embed-fallback'));
   }
-  button.addEventListener('click', () => {
-    const frame = element('iframe');
-    frame.src = source;
-    frame.title = title;
-    frame.referrerPolicy = 'strict-origin-when-cross-origin';
-    frame.allowFullscreen = !instagram;
-    if (uploadedPresentation) frame.setAttribute('sandbox', 'allow-scripts');
-    if (instagram) frame.className = 'news-instagram-frame';
-    frame.tabIndex = 0;
-    wrapper.append(frame);
-    button.hidden = true;
-    frame.focus();
-  }, { once: true });
+  const message = element('p', '', 'news-empty');
+  message.setAttribute('role', 'status');
+  wrapper.append(message);
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    message.textContent = '';
+    try {
+      const frame = element('iframe');
+      frame.title = title;
+      frame.referrerPolicy = 'strict-origin-when-cross-origin';
+      frame.allowFullscreen = !instagram;
+      if (uploadedPresentation || fromStorage) frame.setAttribute('sandbox', 'allow-scripts');
+      if (instagram) frame.className = 'news-instagram-frame';
+      if (fromStorage) {
+        const file = await downloadAttachment(mediaClient, block.media);
+        const content = await file.text();
+        frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'">` + content;
+      } else {
+        frame.src = source;
+      }
+      frame.tabIndex = 0;
+      wrapper.append(frame);
+      button.hidden = true;
+      frame.focus();
+    } catch {
+      message.textContent = 'Prezentaci se nepodařilo načíst. Zkus to znovu.';
+    } finally {
+      button.disabled = false;
+    }
+  });
   return wrapper;
 }
 
@@ -347,10 +379,35 @@ function renderDetail(post) {
 }
 
 try {
-  const response = await fetch('./obsah.json', { cache: 'no-cache' });
-  if (!response.ok) throw new Error('Nepodařilo se načíst obsah.');
-  const posts = (await response.json()).filter(post => post.publishedAt <= today)
-    .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+  const preview = params.get('nahled');
+  if (preview !== null) {
+    mediaClient = editorialClient();
+    const { data: allowed } = await mediaClient.rpc('clanky_can_edit');
+    if (allowed !== true) throw new Error('Náhled je dostupný po přihlášení do redakce.');
+    const { data, error } = await mediaClient.from('clanky_posts').select(fields).eq('id', preview).maybeSingle();
+    if (error) throw error;
+    renderDetail(data && postFromRow(data));
+    const banner = element('p', 'Redakční náhled', 'news-preview-banner');
+    detail.prepend(banner);
+  } else {
+    mediaClient = editorialClient(true);
+    renderPublicPosts((await loadPosts(mediaClient, true)).map(postFromRow));
+  }
+} catch (error) {
+  if (params.has('nahled')) {
+    renderDetail(null);
+    detail.querySelector('h1').textContent = 'Náhled se nepodařilo otevřít';
+    const editor = element('a', 'Přejít do redakce', 'news-back');
+    editor.href = '/clanky/';
+    detail.append(editor);
+  } else {
+    cards.replaceChildren(element('p', 'Obsah se nepodařilo načíst. Zkus obnovit stránku.', 'news-empty'));
+    agenda.textContent = 'Kalendář se nepodařilo načíst.';
+  }
+  console.error(error);
+}
+
+function renderPublicPosts(posts) {
 
   const news = posts.filter(post => post.type === 'article' || post.showInNews);
   const events = posts.filter(post => post.type === 'event' && post.event)
@@ -369,10 +426,4 @@ try {
     renderCards(document.querySelector('#event-cards'), [...past, ...upcoming].slice(0, 3), 'Zatím tu nejsou žádné akce.');
     setUpCalendar(events, upcoming);
   }
-} catch (error) {
-  const errorMessage = 'Obsah se nepodařilo načíst. Zkus obnovit stránku.';
-  cards.replaceChildren(element('p', errorMessage, 'news-empty'));
-  document.querySelector('#archive-cards').replaceChildren(element('p', errorMessage, 'news-empty'));
-  agenda.textContent = 'Kalendář se nepodařilo načíst.';
-  console.error(error);
 }

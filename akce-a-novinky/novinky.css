@@ -302,3 +302,5 @@
   .news-card:not(.news-card-event) { grid-template-columns: 1fr; }
   .news-card:not(.news-card-event) img { height: auto; min-height: 0; max-height: 145px; }
 }
+
+.news-preview-banner { color: var(--news-gold); font-weight: 750; }
