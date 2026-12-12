@@ -7,8 +7,8 @@
   <meta name="description" content="Novinky, pozvánky a kalendář akcí Světlonošů.">
   <link rel="icon" type="image/png" href="/assets/favicon.png?v=lucerna">
   <link rel="stylesheet" href="/styles.css?v=20261112-home-channels">
-  <link rel="stylesheet" href="./novinky.css?v=obrazky-akci">
-  <script type="module" src="./novinky.js?v=obrazky-akci"></script>
+  <link rel="stylesheet" href="./novinky.css?v=prehled-sekci">
+  <script type="module" src="./novinky.js?v=prehled-sekci"></script>
 </head>
 <body class="news-page">
   <header>
@@ -39,26 +39,26 @@
       </section>
 
       <div class="container news-layout">
-        <section class="news-feed" aria-labelledby="news-heading">
-          <h2 id="news-heading">Novinky</h2>
-          <form class="news-filters" role="search" id="news-filters">
-            <label>
-              <span>Vyhledávání</span>
-              <input id="news-search" type="search" placeholder="Název nebo kategorie">
-            </label>
-            <label>
-              <span>Kategorie</span>
-              <select id="news-category"><option value="">Všechny</option></select>
-            </label>
-          </form>
-          <p class="news-visually-hidden" id="news-results" role="status"></p>
-          <div class="news-cards" id="news-cards"></div>
-        </section>
+        <div class="news-feed">
+          <section aria-labelledby="news-heading">
+            <div class="news-section-heading">
+              <h2 id="news-heading">Novinky</h2>
+              <a href="./?prehled=novinky">Všechny novinky <span aria-hidden="true">→</span></a>
+            </div>
+            <div class="news-cards" id="news-cards"></div>
+          </section>
+          <section aria-labelledby="events-heading">
+            <div class="news-section-heading">
+              <h2 id="events-heading">Akce</h2>
+              <a href="./?prehled=akce">Všechny akce <span aria-hidden="true">→</span></a>
+            </div>
+            <div class="news-cards" id="event-cards"></div>
+          </section>
+        </div>
 
-        <aside class="news-events" aria-labelledby="events-heading">
-          <h2 id="events-heading">Akce</h2>
+        <aside class="news-events" aria-label="Kalendář a nadcházející akce">
           <section class="news-calendar" id="kalendar" aria-labelledby="calendar-heading">
-            <h3 id="calendar-heading">Kalendář</h3>
+            <h2 id="calendar-heading">Kalendář</h2>
             <div class="calendar-controls">
               <button type="button" id="calendar-prev" aria-label="Předchozí měsíc">←</button>
               <p id="calendar-month" aria-live="polite"></p>
@@ -75,16 +75,37 @@
             <div class="calendar-agenda" id="calendar-agenda" aria-live="polite"></div>
           </section>
           <section class="news-event-list" aria-labelledby="upcoming-heading">
-            <h3 id="upcoming-heading">Nadcházející</h3>
+            <h2 id="upcoming-heading">Nadcházející</h2>
             <div id="upcoming-events"></div>
-          </section>
-          <section class="news-event-list" aria-labelledby="past-heading">
-            <h3 id="past-heading">Proběhlé</h3>
-            <div id="past-events"></div>
           </section>
         </aside>
       </div>
     </div>
+
+    <section id="post-archive" class="container news-archive" aria-labelledby="archive-heading" hidden>
+      <a class="news-back" href="./">← Akce a novinky</a>
+      <h1 id="archive-heading"></h1>
+      <form class="news-filters" role="search" id="news-filters">
+        <label>
+          <span>Vyhledávání</span>
+          <input id="news-search" type="search" placeholder="Název nebo kategorie">
+        </label>
+        <label>
+          <span>Kategorie</span>
+          <select id="news-category"><option value="">Všechny</option></select>
+        </label>
+        <label id="event-status-field" hidden>
+          <span>Termín</span>
+          <select id="event-status">
+            <option value="">Všechny akce</option>
+            <option value="upcoming">Nadcházející</option>
+            <option value="past">Proběhlé</option>
+          </select>
+        </label>
+      </form>
+      <p class="news-visually-hidden" id="news-results" role="status"></p>
+      <div class="news-cards" id="archive-cards"></div>
+    </section>
 
     <section id="post-detail" class="container news-detail" aria-label="Detail příspěvku" hidden></section>
     <noscript><p class="container news-empty">Pro seznam novinek a kalendář zapni JavaScript.</p></noscript>

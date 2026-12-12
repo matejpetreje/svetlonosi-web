@@ -1,5 +1,8 @@
 const overview = document.querySelector('#overview');
 const detail = document.querySelector('#post-detail');
+const archive = document.querySelector('#post-archive');
+const params = new URLSearchParams(location.search);
+const archiveType = params.get('prehled');
 const search = document.querySelector('#news-search');
 const category = document.querySelector('#news-category');
 const cards = document.querySelector('#news-cards');
@@ -8,6 +11,7 @@ const calendarDays = document.querySelector('#calendar-days');
 const agenda = document.querySelector('#calendar-agenda');
 const pragueDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Prague' });
 const humanDate = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'long', timeZone: 'UTC' });
+const shortMonth = new Intl.DateTimeFormat('cs-CZ', { month: 'short', timeZone: 'UTC' });
 const humanMonth = new Intl.DateTimeFormat('cs-CZ', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const today = pragueDate.format(new Date());
 let selectedDay = today;
@@ -46,9 +50,11 @@ function postLink(post) {
   return link;
 }
 
-function postMeta(post) {
+function postMeta(post, hidePublicationDate = false) {
   const meta = element('p', '', 'news-meta');
-  meta.append(element('span', post.category, 'news-category'), dateTime(post.publishedAt), element('span', post.author));
+  meta.append(element('span', post.category, 'news-category'));
+  if (!hidePublicationDate) meta.append(dateTime(post.publishedAt));
+  meta.append(element('span', post.author));
   return meta;
 }
 
@@ -71,8 +77,26 @@ function postCard(post) {
   const copy = element('div', '', 'news-card-copy');
   const title = element('h3');
   title.append(postLink(post));
-  copy.append(postMeta(post), title, element('p', post.summary));
+  copy.append(postMeta(post, Boolean(post.event)), title, element('p', post.summary));
   card.append(copy);
+
+  if (post.event) {
+    const { startDate, endDate, location } = post.event;
+    const start = new Date(startDate + 'T00:00:00Z');
+    const date = dateTime(startDate, '');
+    date.className = 'news-card-date';
+    date.setAttribute('aria-label', eventDateLabel(post.event));
+    date.append(element('strong', String(start.getUTCDate())), element('span', shortMonth.format(start)));
+    card.classList.add('news-card-event');
+    card.append(date);
+
+    const past = isPast(post);
+    const facts = element('p', '', 'news-card-event-info');
+    facts.append(element('span', past ? 'Proběhlá akce' : 'Nadcházející akce'));
+    if (endDate && endDate !== startDate) facts.append(element('span', eventDateLabel(post.event)));
+    if (location) facts.append(element('span', location));
+    copy.append(facts);
+  }
   return card;
 }
 
@@ -80,25 +104,38 @@ function normalized(value) {
   return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('cs').trim();
 }
 
-function setUpNews(posts) {
-  const news = posts.filter(post => post.type === 'article' || post.showInNews);
-  const categories = [...new Set(news.map(post => post.category))].sort((a, b) => a.localeCompare(b, 'cs'));
+function renderCards(target, posts, emptyMessage) {
+  target.replaceChildren(...posts.map(postCard));
+  if (!posts.length) target.append(element('p', emptyMessage, 'news-empty'));
+}
+
+function setUpArchive(posts, showEvents) {
+  overview.hidden = true;
+  archive.hidden = false;
+  const title = showEvents ? 'Všechny akce' : 'Všechny novinky';
+  document.title = title + ' — Světlonoši';
+  document.querySelector('#archive-heading').textContent = title;
+  const status = document.querySelector('#event-status');
+  document.querySelector('#event-status-field').hidden = !showEvents;
+  document.querySelector('#news-filters').classList.toggle('news-filters-events', showEvents);
+  const categories = [...new Set(posts.map(post => post.category))].sort((a, b) => a.localeCompare(b, 'cs'));
   for (const name of categories) category.add(new Option(name, name));
 
-  function renderNews() {
+  function renderMatches() {
     const words = normalized(search.value).split(/\s+/);
-    const matches = news.filter(post =>
+    const matches = posts.filter(post =>
       (!category.value || post.category === category.value) &&
+      (!showEvents || !status.value || isPast(post) === (status.value === 'past')) &&
       words.every(word => normalized(post.title + ' ' + post.category).includes(word)));
-    cards.replaceChildren(...matches.map(postCard));
-    if (!matches.length) cards.append(element('p', 'Žádné novinky neodpovídají hledání.', 'news-empty'));
+    renderCards(document.querySelector('#archive-cards'), matches, 'Žádné příspěvky neodpovídají hledání.');
     results.textContent = 'Počet výsledků: ' + matches.length;
   }
 
   document.querySelector('#news-filters').addEventListener('submit', event => event.preventDefault());
-  search.addEventListener('input', renderNews);
-  category.addEventListener('change', renderNews);
-  renderNews();
+  search.addEventListener('input', renderMatches);
+  category.addEventListener('change', renderMatches);
+  status.addEventListener('change', renderMatches);
+  renderMatches();
 }
 
 function eventDateLabel(event) {
@@ -131,12 +168,8 @@ function isPast({ event }) {
   return (event.endDate || event.startDate) < today;
 }
 
-function setUpEvents(events) {
-  const chronological = [...events].sort((a, b) => a.event.startDate.localeCompare(b.event.startDate));
-  const upcoming = chronological.filter(post => !isPast(post));
-  const past = chronological.filter(isPast).reverse();
-  document.querySelector('#upcoming-events').append(eventList(upcoming, 'Další termíny zatím nejsou oznámené.', true));
-  document.querySelector('#past-events').append(eventList(past, 'V archivu zatím nejsou žádné akce.', true));
+function setUpCalendar(chronological, upcoming) {
+  document.querySelector('#upcoming-events').append(eventList(upcoming.slice(0, 3), 'Další termíny zatím nejsou oznámené.', true));
 
   function eventsOn(day) {
     return chronological.filter(({ event }) => day >= event.startDate && day <= (event.endDate || event.startDate));
@@ -319,15 +352,27 @@ try {
   const posts = (await response.json()).filter(post => post.publishedAt <= today)
     .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
 
-  const slug = new URLSearchParams(location.search).get('prispevek');
+  const news = posts.filter(post => post.type === 'article' || post.showInNews);
+  const events = posts.filter(post => post.type === 'event' && post.event)
+    .sort((a, b) => a.event.startDate.localeCompare(b.event.startDate));
+  const upcoming = events.filter(post => !isPast(post));
+  const past = events.filter(isPast).reverse();
+  const slug = params.get('prispevek');
+
   if (slug) {
     renderDetail(posts.find(post => post.slug === slug));
+  } else if (archiveType === 'novinky' || archiveType === 'akce') {
+    const showEvents = archiveType === 'akce';
+    setUpArchive(showEvents ? [...upcoming, ...past] : news, showEvents);
   } else {
-    setUpNews(posts);
-    setUpEvents(posts.filter(post => post.type === 'event' && post.event));
+    renderCards(cards, news.slice(0, 3), 'Zatím tu nejsou žádné novinky.');
+    renderCards(document.querySelector('#event-cards'), [...past, ...upcoming].slice(0, 3), 'Zatím tu nejsou žádné akce.');
+    setUpCalendar(events, upcoming);
   }
 } catch (error) {
-  cards.replaceChildren(element('p', 'Obsah se nepodařilo načíst. Zkus obnovit stránku.', 'news-empty'));
+  const errorMessage = 'Obsah se nepodařilo načíst. Zkus obnovit stránku.';
+  cards.replaceChildren(element('p', errorMessage, 'news-empty'));
+  document.querySelector('#archive-cards').replaceChildren(element('p', errorMessage, 'news-empty'));
   agenda.textContent = 'Kalendář se nepodařilo načíst.';
   console.error(error);
 }
