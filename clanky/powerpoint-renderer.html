@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net/npm/pptx-browser@4.1.5/src/; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; base-uri 'none'; form-action 'none'">
+  <title>Příprava náhledů PowerPointu</title>
+</head>
+<body>
+<script type="module">
+  const canvas = document.createElement('canvas');
+  let renderer;
+  let index = 0;
+  let working = false;
+
+  async function sendSlide(target, origin) {
+    await renderer.renderSlide(index, canvas, 1440);
+    const image = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', .88));
+    if (!image) throw new Error('Chybí obrázek snímku.');
+    target.postMessage({ type: 'pptx-slide', image, index, total: renderer.slideCount }, origin);
+    index++;
+    if (index === renderer.slideCount) renderer.destroy();
+  }
+
+  window.addEventListener('message', async event => {
+    if (event.source !== parent || event.origin !== location.origin || working) return;
+    const { type, bytes } = event.data || {};
+    if (type !== 'pptx-load' && type !== 'pptx-next') return;
+    if (type === 'pptx-load' && (!(bytes instanceof ArrayBuffer) || renderer)) return;
+    if (type === 'pptx-next' && (!renderer || index >= renderer.slideCount)) return;
+    working = true;
+    try {
+      if (type === 'pptx-load') {
+        const { default: Renderer } = await import('https://cdn.jsdelivr.net/npm/pptx-browser@4.1.5/src/index.js');
+        renderer = new Renderer();
+        await renderer.load(bytes);
+        if (!renderer.slideCount) throw new Error('Prezentace nemá žádné snímky.');
+      }
+      await sendSlide(event.source, event.origin);
+    } catch {
+      renderer?.destroy();
+      event.source.postMessage({ type: 'pptx-error' }, event.origin);
+    } finally {
+      working = false;
+    }
+  });
+</script>
+</body>
+</html>

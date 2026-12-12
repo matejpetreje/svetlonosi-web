@@ -1,4 +1,5 @@
-import { editorialClient, fields, loadPosts, maxMediaSize, mediaBucket, pragueToday } from '/js/clanky-data.js?v=1';
+import { editorialClient, fields, loadPosts, maxMediaSize, mediaBucket, powerpointMime, pragueToday } from '/js/clanky-data.js?v=2';
+import { renderPowerPoint } from './powerpoint.js?v=1';
 
 const byId = id => document.getElementById(id);
 const form = byId('post-form');
@@ -46,8 +47,8 @@ function imageOrPresentation(parent, original, kind) {
   let current = { ...original };
   let chosen = null;
   const isImage = kind === 'image';
-  const file = input(parent, isImage ? 'Nahrát obrázek' : 'Nahrát interaktivní HTML', '', { type: 'file' });
-  file.accept = isImage ? Object.keys(imageTypes).join(',') : '.html,.htm,text/html';
+  const file = input(parent, isImage ? 'Nahrát obrázek' : 'Nahrát PowerPoint (.pptx)', '', { type: 'file' });
+  file.accept = isImage ? Object.keys(imageTypes).join(',') : '.pptx,' + powerpointMime;
   const fileStatus = node('div', '', 'editor-file-status');
   const filename = node('span');
   const remove = button('Odebrat soubor', () => {
@@ -61,7 +62,7 @@ function imageOrPresentation(parent, original, kind) {
   parent.append(fileStatus);
   const url = input(parent, isImage ? 'Nebo adresa obrázku' : 'Nebo odkaz na vloženou prezentaci Google',
     isImage ? current.src : current.url, { max: 2500 });
-  if (!isImage) parent.append(node('p', 'HTML má obsahovat potřebné skripty a obrázky v jednom souboru. Maximálně 20 MB.', 'editor-help'));
+  if (!isImage) parent.append(node('p', 'Z PowerPointu do 20 MB vytvoříme náhledy snímků pro web. Originál si stáhnou přihlášení uživatelé.', 'editor-help'));
 
   file.addEventListener('change', () => {
     chosen = file.files[0] || null;
@@ -69,7 +70,7 @@ function imageOrPresentation(parent, original, kind) {
     if (chosen) {
       if (chosen.size > maxMediaSize) file.setCustomValidity('Soubor smí mít nejvýše 20 MB.');
       else if (isImage && !imageTypes[chosen.type]) file.setCustomValidity('Vyber JPEG, PNG, WebP nebo GIF.');
-      else if (!isImage && !/\.html?$/i.test(chosen.name)) file.setCustomValidity('Vyber soubor HTML.');
+      else if (!isImage && !/\.pptx$/i.test(chosen.name)) file.setCustomValidity('Vyber PowerPoint ve formátu .pptx.');
     }
     showFile();
   });
@@ -88,6 +89,7 @@ function imageOrPresentation(parent, original, kind) {
     } else if (current.media) {
       result.media = current.media;
       result.filename = current.filename;
+      if (current.slides) result.slides = current.slides;
     } else if (url.value.trim()) {
       result[isImage ? 'src' : 'url'] = address(url.value, kind);
     }
@@ -108,7 +110,7 @@ function address(value, kind) {
   if (kind === 'presentation' && (
     url.origin !== 'https://docs.google.com' ||
     !/^\/presentation\/d\/(?:e\/)?[\w-]+\/(?:embed|pub)\/?$/.test(url.pathname)
-  )) throw new Error('Použij odkaz pro vložení z publikované prezentace Google nebo nahraj HTML.');
+  )) throw new Error('Použij odkaz pro vložení z publikované prezentace Google nebo nahraj PowerPoint (.pptx).');
   return local ? url.pathname + url.search + url.hash : url.href;
 }
 
@@ -148,11 +150,13 @@ function addBlock(data) {
     const uploaded = data.type === 'image';
     const name = input(section, uploaded ? 'Popis pro čtečky' : 'Název prezentace', uploaded ? data.alt : data.title);
     const caption = uploaded ? input(section, 'Popisek pod obrázkem', data.caption) : null;
+    const sideText = uploaded ? input(section, 'Text vlevo od obrázku', data.sideText, { max: 15000, rows: 4 }) : null;
     read = uploads => {
       const result = media(uploads);
       result.type = data.type;
       result[uploaded ? 'alt' : 'title'] = name.value.trim();
       if (caption) result.caption = caption.value.trim();
+      if (sideText) result.sideText = sideText.value.trim();
       return result;
     };
   }
@@ -292,18 +296,32 @@ function makeSlug(title) {
   return (base || 'prispevek') + '-' + crypto.randomUUID().slice(0, 8);
 }
 
+async function uploadAttachment(userId, body, extension, stored) {
+  const path = userId + '/' + crypto.randomUUID() + '.' + extension;
+  stored.push(path);
+  const { error } = await admin.storage.from(mediaBucket).upload(path, body, {
+    contentType: body.type,
+    upsert: false
+  });
+  if (error) throw error;
+  return path;
+}
+
 async function uploadFiles(uploads, stored, userId) {
   for (const { result, file, kind } of uploads) {
-    const extension = kind === 'image' ? imageTypes[file.type] : 'html';
-    const path = userId + '/' + crypto.randomUUID() + '.' + extension;
-    stored.push(path);
-    const body = kind === 'image' ? file : new Blob([file], { type: 'text/plain' });
-    const { error } = await admin.storage.from(mediaBucket).upload(path, body, {
-      contentType: body.type,
-      upsert: false
-    });
-    if (error) throw error;
-    result.media = path;
+    if (kind === 'image') {
+      result.media = await uploadAttachment(userId, file, imageTypes[file.type], stored);
+    } else {
+      result.slides = [];
+      message.textContent = 'Připravuji náhledy PowerPointu…';
+      await renderPowerPoint(file, async (image, index, total) => {
+        message.textContent = 'Ukládám náhled snímku ' + (index + 1) + ' z ' + total + '…';
+        const extension = image.type === 'image/webp' ? 'webp' : 'png';
+        result.slides.push(await uploadAttachment(userId, image, extension, stored));
+      });
+      const body = new Blob([file], { type: powerpointMime });
+      result.media = await uploadAttachment(userId, body, 'pptx', stored);
+    }
     result.filename = file.name;
   }
 }

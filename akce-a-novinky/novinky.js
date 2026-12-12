@@ -1,4 +1,4 @@
-import { downloadAttachment, editorialClient, fields, loadPosts, postFromRow, pragueToday } from '/js/clanky-data.js?v=1';
+import { downloadAttachment, editorialClient, fields, loadPosts, postFromRow, pragueToday } from '/js/clanky-data.js?v=2';
 
 const overview = document.querySelector('#overview');
 const detail = document.querySelector('#post-detail');
@@ -318,6 +318,83 @@ function embed(block) {
   return wrapper;
 }
 
+let signedInMediaClient;
+
+function powerpoint(block) {
+  const title = block.title || 'PowerPoint prezentace';
+  const slides = Array.isArray(block.slides) ? block.slides : [];
+  const section = element('section', '', 'news-embed news-powerpoint');
+  section.append(element('h2', title));
+
+  const download = element('button', 'Stáhnout PowerPoint', 'btn');
+  download.type = 'button';
+  const downloadMessage = element('p', 'Originál je dostupný po přihlášení.', 'news-empty');
+  downloadMessage.setAttribute('role', 'status');
+  download.addEventListener('click', async () => {
+    download.disabled = true;
+    try {
+      signedInMediaClient ||= editorialClient();
+      const { data, error } = await signedInMediaClient.auth.getSession();
+      if (error) throw error;
+      if (!data.session || data.session.user.is_anonymous) {
+        window.SVETLONOSI_ACCOUNT?.open();
+        downloadMessage.textContent = 'Přihlas se a potom klikni na Stáhnout PowerPoint.';
+        return;
+      }
+
+      const file = await downloadAttachment(signedInMediaClient, block.media);
+      const url = URL.createObjectURL(file);
+      const link = element('a');
+      link.href = url;
+      link.download = /\.pptx$/i.test(block.filename || '') ? block.filename : 'prezentace.pptx';
+      section.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      downloadMessage.textContent = 'Stahování bylo spuštěno.';
+    } catch {
+      downloadMessage.textContent = 'PowerPoint se nepodařilo stáhnout.';
+    } finally {
+      download.disabled = false;
+    }
+  });
+
+  if (slides.length) {
+    const start = element('button', 'Prohlédnout snímky', 'btn primary');
+    start.type = 'button';
+    const viewer = element('div', '', 'news-powerpoint-viewer');
+    viewer.hidden = true;
+    const slide = element('div', '', 'news-powerpoint-slide');
+    const controls = element('div', '', 'news-powerpoint-controls');
+    const previous = element('button', '← Předchozí', 'btn');
+    const next = element('button', 'Další →', 'btn');
+    previous.type = next.type = 'button';
+    const position = element('span');
+    position.setAttribute('aria-live', 'polite');
+    let current = 0;
+    function showSlide(index) {
+      current = index;
+      slide.replaceChildren(postImage({ media: slides[index], alt: title + ' · snímek ' + (index + 1) }));
+      position.textContent = (index + 1) + ' / ' + slides.length;
+      previous.disabled = index === 0;
+      next.disabled = index === slides.length - 1;
+    }
+    start.addEventListener('click', () => {
+      viewer.hidden = false;
+      start.hidden = true;
+      showSlide(0);
+      (next.disabled ? download : next).focus();
+    });
+    previous.addEventListener('click', () => showSlide(current - 1));
+    next.addEventListener('click', () => showSlide(current + 1));
+    controls.append(previous, position, next);
+    viewer.append(slide, controls);
+    section.append(start, viewer);
+  }
+  section.append(download, downloadMessage);
+  return section;
+}
+
 function contentBlock(block) {
   switch (block.type) {
     case 'heading':
@@ -330,15 +407,19 @@ function contentBlock(block) {
       const figure = element('figure');
       figure.append(image);
       if (block.caption) figure.append(element('figcaption', block.caption));
-      return figure;
+      if (!block.sideText) return figure;
+      const pair = element('div', '', 'news-photo-pair');
+      pair.append(element('p', block.sideText, 'news-text'), figure);
+      return pair;
     }
     case 'link': {
       const url = publicUrl(block.url);
       return url ? resourceLink(url, block.label, 'btn') : null;
     }
     case 'instagram':
-    case 'presentation':
       return embed(block);
+    case 'presentation':
+      return /\.pptx$/i.test(block.media || '') ? powerpoint(block) : embed(block);
     default:
       return null;
   }
@@ -358,19 +439,27 @@ function renderDetail(post) {
 
   document.title = post.title + ' — Světlonoši';
   const article = element('article');
-  article.append(element('h1', post.title), postMeta(post), element('p', post.summary, 'news-detail-summary'));
+  article.append(element('h1', post.title), postMeta(post));
+  const intro = element('div', '', 'news-detail-intro');
+  intro.append(element('p', post.summary, 'news-detail-summary'));
   if (post.event) {
     const info = element('p', '', 'news-detail-event');
     info.append(dateTime(post.event.startDate, eventDateLabel(post.event)));
     if (post.event.location) info.append(document.createTextNode(' · ' + post.event.location));
-    article.append(info);
+    intro.append(info);
   }
-  if (post.cover) {
-    const cover = contentBlock({ type: 'image', ...post.cover });
-    if (cover) article.append(cover);
+  const blocks = [...(post.blocks || [])];
+  const cover = post.cover && contentBlock({ ...post.cover, type: 'image', sideText: '' });
+  if (cover) {
+    while (['text', 'heading'].includes(blocks[0]?.type)) intro.append(contentBlock(blocks.shift()));
+    const row = element('div', '', 'news-photo-pair news-detail-lead');
+    row.append(intro, cover);
+    article.append(row);
+  } else {
+    article.append(intro);
   }
   const body = element('div', '', 'news-article-body');
-  for (const block of post.blocks || []) {
+  for (const block of blocks) {
     const node = contentBlock(block);
     if (node) body.append(node);
   }

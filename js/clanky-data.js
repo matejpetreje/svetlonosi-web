@@ -1,4 +1,5 @@
 export const mediaBucket = 'clanky-media';
+export const powerpointMime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 export const maxMediaSize = 20 * 1024 * 1024;
 export const fields = 'id,slug,status,published_on,content,media_paths,edit_version,updated_at';
 
