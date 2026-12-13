@@ -140,10 +140,12 @@ function addBlock(data) {
     const labelKey = data.type === 'link' ? 'label' : 'title';
     const name = input(section, 'Popisek', data[labelKey]);
     const url = input(section, 'Adresa', data.url, { max: 2500 });
+    const sideText = data.type === 'instagram' ? input(section, 'Text vlevo od příspěvku', data.sideText, { max: 15000, rows: 4 }) : null;
     read = () => ({
       type: data.type,
       [labelKey]: name.value.trim(),
-      url: url.value.trim() ? address(url.value, data.type) : ''
+      url: url.value.trim() ? address(url.value, data.type) : '',
+      ...(sideText ? { sideText: sideText.value.trim() } : {})
     });
   } else {
     const media = imageOrPresentation(section, data, data.type);

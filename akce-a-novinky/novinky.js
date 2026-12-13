@@ -290,21 +290,24 @@ function embed(block) {
   if (!instagram && !fromStorage && !googleSlides && !uploadedPresentation) return null;
 
   const title = block.title || (instagram ? 'Příspěvek na Instagramu' : 'Interaktivní prezentace');
-  const wrapper = element('section', '', instagram ? 'news-instagram' : 'news-embed');
+  const wrapper = element('section', '', instagram ? 'news-photo-pair news-instagram' : 'news-embed');
   const frame = element('iframe');
   frame.title = title;
   frame.referrerPolicy = 'strict-origin-when-cross-origin';
   frame.allowFullscreen = true;
-  wrapper.append(element('h2', title));
-
   if (instagram) {
     const source = new URL(`https://www.instagram.com/${post[1]}/${post[2]}/embed/captioned/`);
     source.search = new URLSearchParams({ cr: '1', v: '14', rd: location.origin });
     frame.setAttribute('scrolling', 'no');
     frame.src = source.href;
     resizeInstagram(frame, source.origin);
-    wrapper.append(frame, resourceLink(url, 'Otevřít na Instagramu', 'news-embed-fallback'));
+    const copy = element('div', '', 'news-instagram-copy');
+    copy.append(element('h2', title));
+    if (block.sideText) copy.append(element('p', block.sideText, 'news-text'));
+    copy.append(resourceLink(url, 'Otevřít na Instagramu', 'news-embed-fallback'));
+    wrapper.append(copy, frame);
   } else if (fromStorage) {
+    wrapper.append(element('h2', title));
     const message = element('p', 'Načítám prezentaci…', 'news-empty');
     message.setAttribute('role', 'status');
     wrapper.append(message);
@@ -315,6 +318,7 @@ function embed(block) {
       wrapper.append(frame);
     }).catch(() => { message.textContent = 'Prezentaci se nepodařilo načíst.'; });
   } else {
+    wrapper.append(element('h2', title));
     if (uploadedPresentation) frame.setAttribute('sandbox', 'allow-scripts');
     frame.src = url.href;
     wrapper.append(frame);
@@ -365,55 +369,95 @@ function powerpoint(block) {
   });
 
   section.append(download, downloadMessage);
-  const viewer = element('div', '', 'news-powerpoint-viewer');
-  section.append(viewer);
-  if (slides.length) {
-    slides.forEach((path, index) => {
-      const figure = element('figure', '', 'news-powerpoint-slide');
-      const image = element('img');
-      image.alt = title + ' · snímek ' + (index + 1);
-      image.decoding = 'async';
-      const label = element('figcaption', 'Snímek ' + (index + 1) + ' / ' + slides.length);
-      figure.append(image, label);
-      viewer.append(figure);
-    });
-    loadPowerPointSlides(block.media, slides, viewer);
-  } else {
-    viewer.append(element('p', 'Tato prezentace nemá připravené webové náhledy.', 'news-empty'));
-  }
+  if (slides.length) section.append(powerpointViewer(title, block.media, slides));
+  else section.append(element('p', 'Tato prezentace nemá připravené webové náhledy.', 'news-empty'));
   return section;
 }
 
-async function loadPowerPointSlides(mediaPath, paths, viewer) {
-  const images = viewer.querySelectorAll('img');
-  let corrected = new Map();
+async function loadCorrectedSlides(mediaPath) {
   try {
     const { data, error } = await mediaClient.from('clanky_presentation_renders')
       .select('slide_number,webp').eq('presentation_path', mediaPath).order('slide_number');
-    if (!error) corrected = new Map(data.map(row => [row.slide_number, row.webp]));
+    if (!error) return new Map(data.map(row => [row.slide_number, row.webp]));
   } catch {
-    // Unrepaired presentations can still use their previews from Storage.
+    // Presentations can still use their previews from Storage.
+  }
+  return new Map();
+}
+
+function powerpointViewer(title, mediaPath, slides) {
+  const viewer = element('div', '', 'news-powerpoint-viewer');
+  viewer.tabIndex = 0;
+  viewer.setAttribute('role', 'region');
+  viewer.setAttribute('aria-label', 'Snímky prezentace ' + title);
+  const figure = element('figure', '', 'news-powerpoint-slide');
+  const image = element('img');
+  image.decoding = 'async';
+  figure.append(image);
+  const controls = element('div', '', 'news-powerpoint-controls');
+  const previous = element('button', '← Předchozí', 'btn');
+  const next = element('button', 'Další →', 'btn');
+  previous.type = next.type = 'button';
+  const position = element('span');
+  position.setAttribute('aria-live', 'polite');
+  const status = element('p', '', 'news-empty');
+  status.setAttribute('role', 'status');
+  controls.append(previous, position, next);
+  viewer.append(figure, controls, status);
+
+  const corrected = loadCorrectedSlides(mediaPath);
+  const cached = new Map();
+  let current = 0;
+  let source = '';
+
+  function getSlide(index) {
+    if (!cached.has(index)) {
+      const request = corrected.then(items => {
+        const hex = items.get(index + 1);
+        if (!hex?.startsWith('\\x')) return downloadAttachment(mediaClient, slides[index]);
+        const bytes = Uint8Array.from(hex.slice(2).match(/../g) || [], pair => parseInt(pair, 16));
+        return new Blob([bytes], { type: 'image/webp' });
+      }).catch(error => {
+        cached.delete(index);
+        throw error;
+      });
+      cached.set(index, request);
+    }
+    return cached.get(index);
   }
 
-  await Promise.all(paths.map(async (path, index) => {
-    const image = images[index];
+  async function showSlide(index) {
+    if (index < 0 || index >= slides.length) return;
+    current = index;
+    previous.setAttribute('aria-disabled', String(index === 0));
+    next.setAttribute('aria-disabled', String(index === slides.length - 1));
+    position.textContent = (index + 1) + ' / ' + slides.length;
+    image.alt = title + ' · snímek ' + (index + 1);
+    image.removeAttribute('src');
+    if (source) URL.revokeObjectURL(source);
+    source = '';
+    status.textContent = 'Načítám snímek…';
     try {
-      const hex = corrected.get(index + 1);
-      let file;
-      if (hex?.startsWith('\\x')) {
-        const bytes = Uint8Array.from(hex.slice(2).match(/../g) || [], pair => parseInt(pair, 16));
-        file = new Blob([bytes], { type: 'image/webp' });
-      } else {
-        file = await downloadAttachment(mediaClient, path);
-      }
-      const source = URL.createObjectURL(file);
-      image.addEventListener('load', () => URL.revokeObjectURL(source), { once: true });
-      image.addEventListener('error', () => URL.revokeObjectURL(source), { once: true });
+      const file = await getSlide(index);
+      if (current !== index || source) return;
+      source = URL.createObjectURL(file);
       image.src = source;
+      status.textContent = '';
+      if (index + 1 < slides.length) getSlide(index + 1).catch(() => {});
     } catch {
-      image.replaceWith(element('p', 'Snímek se nepodařilo načíst.', 'news-empty'));
+      if (current === index) status.textContent = 'Snímek se nepodařilo načíst.';
     }
-  }));
+  }
+
+  previous.addEventListener('click', () => showSlide(current - 1));
+  next.addEventListener('click', () => showSlide(current + 1));
+  viewer.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    showSlide(current + (event.key === 'ArrowRight' ? 1 : -1));
+  });
+  showSlide(0);
+  return viewer;
 }
 
 function contentBlock(block) {
