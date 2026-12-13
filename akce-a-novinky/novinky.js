@@ -1,4 +1,4 @@
-import { articleLayout } from '/js/clanky-layout.js?v=1';
+import { articleLayout, withStandaloneMediaText } from '/js/clanky-layout.js?v=2';
 import { downloadAttachment, editorialClient, fields, loadPosts, postFromRow, pragueToday } from '/js/clanky-data.js?v=2';
 
 const overview = document.querySelector('#overview');
@@ -303,7 +303,6 @@ function embed(block) {
     frame.src = source.href;
     resizeInstagram(frame, source.origin);
     wrapper.append(element('h2', title), frame, resourceLink(url, 'Otevřít na Instagramu', 'news-embed-fallback'));
-    if (block.sideText) wrapper.append(element('p', block.sideText, 'news-text'));
   } else if (fromStorage) {
     wrapper.append(element('h2', title));
     const message = element('p', 'Načítám prezentaci…', 'news-empty');
@@ -470,10 +469,7 @@ function contentBlock(block) {
       const figure = element('figure');
       figure.append(image);
       if (block.caption) figure.append(element('figcaption', block.caption));
-      if (!block.sideText) return figure;
-      const pair = element('div', '', 'news-photo-pair');
-      pair.append(element('p', block.sideText, 'news-text'), figure);
-      return pair;
+      return figure;
     }
     case 'link': {
       const url = publicUrl(block.url);
@@ -488,18 +484,19 @@ function contentBlock(block) {
   }
 }
 
-function renderDetail(post) {
+function renderDetail(source) {
   const back = element('a', '← Akce a novinky', 'news-back');
   back.href = './';
   overview.hidden = true;
   detail.hidden = false;
   detail.append(back);
 
-  if (!post) {
+  if (!source) {
     detail.append(element('h1', 'Příspěvek se nepodařilo najít'));
     return;
   }
 
+  const post = withStandaloneMediaText(source);
   document.title = post.title + ' — Světlonoši';
   const article = element('article');
   article.append(element('h1', post.title), postMeta(post));
@@ -520,7 +517,7 @@ function renderDetail(post) {
     for (const keys of entries) {
       const column = element('div', '', 'news-content-column');
       for (const key of keys) {
-        const block = key === 'cover' ? { ...post.cover, type: 'image', sideText: '' } : post.blocks?.[key];
+        const block = key === 'cover' ? { ...post.cover, type: 'image' } : post.blocks?.[key];
         const rendered = key === 'intro' ? intro : block && contentBlock(block);
         if (rendered) column.append(rendered);
       }

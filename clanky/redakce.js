@@ -1,5 +1,5 @@
 import { editorialClient, fields, loadPosts, maxMediaSize, mediaBucket, powerpointMime, pragueToday } from '/js/clanky-data.js?v=2';
-import { articleLayout } from '/js/clanky-layout.js?v=1';
+import { articleLayout, withStandaloneMediaText } from '/js/clanky-layout.js?v=2';
 import { createLayoutEditor } from './rozlozeni.js?v=1';
 import { renderPowerPoint } from './powerpoint.js?v=1';
 
@@ -141,25 +141,21 @@ function editableBlock(data) {
     const labelKey = data.type === 'link' ? 'label' : 'title';
     const name = input(section, 'Popisek', data[labelKey]);
     const url = input(section, 'Adresa', data.url, { max: 2500 });
-    const sideText = data.type === 'instagram' ? input(section, 'Doprovodný text', data.sideText, { max: 15000, rows: 4 }) : null;
     read = () => ({
       type: data.type,
       [labelKey]: name.value.trim(),
-      url: url.value.trim() ? address(url.value, data.type) : '',
-      ...(sideText ? { sideText: sideText.value.trim() } : {})
+      url: url.value.trim() ? address(url.value, data.type) : ''
     });
   } else {
     const media = imageOrPresentation(section, data, data.type);
     const uploaded = data.type === 'image';
     const name = input(section, uploaded ? 'Popis pro čtečky' : 'Název prezentace', uploaded ? data.alt : data.title);
     const caption = uploaded ? input(section, 'Popisek pod obrázkem', data.caption) : null;
-    const sideText = uploaded ? input(section, 'Text vlevo od obrázku', data.sideText, { max: 15000, rows: 4 }) : null;
     read = uploads => {
       const result = media(uploads);
       result.type = data.type;
       result[uploaded ? 'alt' : 'title'] = name.value.trim();
       if (caption) result.caption = caption.value.trim();
-      if (sideText) result.sideText = sideText.value.trim();
       return result;
     };
   }
@@ -188,7 +184,7 @@ function edit(row) {
   dirty = false;
   form.reset();
   message.textContent = '';
-  const data = row?.content || {};
+  const data = withStandaloneMediaText(row?.content || {});
   const event = data.event || {};
   const oldEndTime = event.endsAt ? new Intl.DateTimeFormat('cs-CZ', {
     timeZone: 'Europe/Prague', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
