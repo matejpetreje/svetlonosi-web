@@ -1,6 +1,6 @@
-import { editorialClient, fields, loadPosts, maxMediaSize, mediaBucket, powerpointMime, pragueToday } from '/js/clanky-data.js?v=2';
+import { downloadAttachment, editorialClient, fields, loadPosts, maxMediaSize, mediaBucket, powerpointMime, pragueToday } from '/js/clanky-data.js?v=2';
 import { articleLayout, withStandaloneMediaText } from '/js/clanky-layout.js?v=2';
-import { createLayoutEditor } from './rozlozeni.js?v=1';
+import { createLayoutEditor } from './rozlozeni.js?v=2';
 import { renderPowerPoint } from './powerpoint.js?v=1';
 
 const byId = id => document.getElementById(id);
@@ -18,7 +18,15 @@ let dirty = false;
 let busy = false;
 let authCheck = 0;
 const blockReaders = new WeakMap();
-const layoutEditor = createLayoutEditor(blocks, byId('layout-status'), () => { dirty = true; });
+const settings = new WeakMap();
+const previews = new WeakMap();
+const thumbnails = new Map();
+const localImages = new Map();
+const frame = byId('working-preview');
+let currentCard = null;
+let previewTimer;
+let previewReady = false;
+const layoutEditor = createLayoutEditor(blocks, byId('layout-status'), markChanged, selectCard);
 
 function node(tag, text, className) {
   const result = document.createElement(tag);
@@ -58,7 +66,7 @@ function imageOrPresentation(parent, original, kind) {
     current = {};
     chosen = null;
     file.value = '';
-    dirty = true;
+    markChanged();
     showFile();
   });
   fileStatus.append(filename, remove);
@@ -69,16 +77,24 @@ function imageOrPresentation(parent, original, kind) {
 
   file.addEventListener('change', () => {
     chosen = file.files[0] || null;
-    file.setCustomValidity('');
-    if (chosen) {
-      if (chosen.size > maxMediaSize) file.setCustomValidity('Soubor smí mít nejvýše 20 MB.');
-      else if (isImage && !imageTypes[chosen.type]) file.setCustomValidity('Vyber JPEG, PNG, WebP nebo GIF.');
-      else if (!isImage && !/\.pptx$/i.test(chosen.name)) file.setCustomValidity('Vyber PowerPoint ve formátu .pptx.');
-    }
     showFile();
   });
 
+  function uploadError() {
+    if (!chosen) return '';
+    if (chosen.size > maxMediaSize) return 'Soubor smí mít nejvýše 20 MB.';
+    if (isImage && !imageTypes[chosen.type]) return 'Vyber JPEG, PNG, WebP nebo GIF.';
+    if (!isImage && !/\.pptx$/i.test(chosen.name)) return 'Vyber PowerPoint ve formátu .pptx.';
+    return '';
+  }
+
+  const fileMessage = node('p', '', 'editor-help');
+  fileMessage.setAttribute('role', 'status');
+  parent.append(fileMessage);
+
   function showFile() {
+    fileMessage.textContent = uploadError();
+    fileMessage.hidden = !fileMessage.textContent;
     fileStatus.hidden = !chosen && !current.media;
     filename.textContent = chosen?.name || current.filename || 'Nahraný soubor';
     url.disabled = Boolean(chosen || current.media);
@@ -88,6 +104,8 @@ function imageOrPresentation(parent, original, kind) {
   return uploads => {
     const result = {};
     if (chosen) {
+      const error = uploadError();
+      if (error) throw new Error(error);
       uploads.push({ result, file: chosen, kind });
     } else if (current.media) {
       result.media = current.media;
@@ -118,39 +136,61 @@ function address(value, kind) {
 }
 
 function editableCard(label, fixed = false) {
-  const card = node('section', '', 'editor-block');
-  const top = node('div', '', 'editor-toolbar');
-  const controls = node('div');
-  const handle = button('⠿ Přesunout');
-  handle.setAttribute('aria-label', 'Přesunout blok ' + label);
-  controls.append(handle);
-  if (!fixed) controls.append(button('Odebrat', () => layoutEditor.remove(card)));
-  top.append(node('strong', label), controls);
-  card.append(top);
-  layoutEditor.bind(card, handle);
-  return card;
+  const card = button('');
+  card.className = 'editor-block';
+  card.setAttribute('aria-label', 'Upravit blok: ' + label);
+  card.setAttribute('aria-pressed', 'false');
+  const name = node('strong', label, 'editor-node-label');
+  const preview = node('span', '', 'editor-node-preview');
+  card.append(name, preview);
+  previews.set(card, preview);
+  const panel = node('div');
+  panel.hidden = true;
+  byId('block-settings').append(panel);
+  settings.set(card, { panel, label, fixed });
+  layoutEditor.bind(card);
+  return { card, panel };
+}
+
+function selectCard(card) {
+  if (currentCard) {
+    currentCard.setAttribute('aria-pressed', 'false');
+    settings.get(currentCard).panel.hidden = true;
+  }
+  currentCard = card;
+  byId('inspector').hidden = !card;
+  byId('designer').classList.toggle('editor-inspecting', Boolean(card));
+  if (card) {
+    const data = settings.get(card);
+    card.setAttribute('aria-pressed', 'true');
+    data.panel.hidden = false;
+    byId('inspector-heading').textContent = data.label;
+    byId('remove-block').hidden = data.fixed;
+    if (window.matchMedia('(max-width: 1100px)').matches) byId('inspector').scrollIntoView({ block: 'nearest' });
+  }
 }
 
 function editableBlock(data) {
-  const section = editableCard(blockLabels[data.type]);
+  const { card, panel } = editableCard(blockLabels[data.type]);
+  card.dataset.blockType = data.type;
   let read;
   if (data.type === 'text' || data.type === 'heading') {
-    const text = input(section, blockLabels[data.type], data.text, data.type === 'text' ? { max: 15000, rows: 5 } : { max: 150 });
+    const text = input(panel, blockLabels[data.type], data.text, data.type === 'text' ? { max: 15000, rows: 5 } : { max: 150 });
     read = () => ({ type: data.type, text: text.value.trim() });
   } else if (data.type === 'link' || data.type === 'instagram') {
     const labelKey = data.type === 'link' ? 'label' : 'title';
-    const name = input(section, 'Popisek', data[labelKey]);
-    const url = input(section, 'Adresa', data.url, { max: 2500 });
+    const name = input(panel, 'Popisek', data[labelKey]);
+    const url = input(panel, 'Adresa', data.url, { max: 2500 });
     read = () => ({
       type: data.type,
       [labelKey]: name.value.trim(),
       url: url.value.trim() ? address(url.value, data.type) : ''
     });
   } else {
-    const media = imageOrPresentation(section, data, data.type);
+    const media = imageOrPresentation(panel, data, data.type);
     const uploaded = data.type === 'image';
-    const name = input(section, uploaded ? 'Popis pro čtečky' : 'Název prezentace', uploaded ? data.alt : data.title);
-    const caption = uploaded ? input(section, 'Popisek pod obrázkem', data.caption) : null;
+    const name = input(panel, uploaded ? 'Popis pro čtečky' : 'Název prezentace', uploaded ? data.alt : data.title);
+    const caption = uploaded ? input(panel, 'Popisek pod obrázkem', data.caption) : null;
     read = uploads => {
       const result = media(uploads);
       result.type = data.type;
@@ -159,8 +199,8 @@ function editableBlock(data) {
       return result;
     };
   }
-  blockReaders.set(section, read);
-  return section;
+  blockReaders.set(card, read);
+  return card;
 }
 
 let readCover;
@@ -183,6 +223,8 @@ function edit(row) {
   selected = row;
   dirty = false;
   form.reset();
+  selectCard(null);
+  byId('block-settings').replaceChildren();
   message.textContent = '';
   const data = withStandaloneMediaText(row?.content || {});
   const event = data.event || {};
@@ -203,20 +245,24 @@ function edit(row) {
   byId('event-end-time').value = event.endTime || oldEndTime;
   byId('event-location').value = event.location || '';
   byId('show-news').checked = Boolean(data.showInNews);
-  const coverCard = editableCard('Úvodní obrázek', true);
+  const { card: coverCard, panel: coverPanel } = editableCard('Úvodní obrázek', true);
   coverCard.dataset.layoutSlot = 'cover';
-  const cover = imageOrPresentation(coverCard, data.cover || {}, 'image');
-  const coverAlt = input(coverCard, 'Popis pro čtečky', data.cover?.alt);
+  const cover = imageOrPresentation(coverPanel, data.cover || {}, 'image');
+  const coverAlt = input(coverPanel, 'Popis pro čtečky', data.cover?.alt);
   readCover = uploads => Object.assign(cover(uploads), { alt: coverAlt.value.trim() });
-  const introCard = editableCard('Úvod článku', true);
+  const { card: introCard, panel: introPanel } = editableCard('Úvod článku', true);
   introCard.dataset.layoutSlot = 'intro';
-  introCard.append(node('p', 'Krátký popis a údaje o akci z horní části formuláře.', 'editor-help'));
+  introPanel.append(button('Otevřít údaje o příspěvku', () => {
+    document.querySelector('.editor-post-settings').open = true;
+    byId('post-summary').focus();
+  }));
   const cards = (data.blocks || []).map(editableBlock);
   const slots = new Map([['intro', introCard], ['cover', coverCard], ...cards.map((card, index) => [index, card])]);
   layoutEditor.load(articleLayout(data, true).map(row => row.map(column => column.map(key => slots.get(key)))));
   setType();
   showSavedLinks(row);
   renderList();
+  refreshCanvas();
 }
 
 function rowState(row) {
@@ -263,13 +309,13 @@ function readEvent() {
   return { startDate, endDate, startTime, endTime, location: byId('event-location').value.trim() };
 }
 
-function readPost(uploads) {
+function readPost(uploads, preview = false) {
   const status = byId('post-status').value;
   const savedBlocks = [];
   const layout = layoutEditor.read().map(row => row.map(column => column.map(card => {
     if (card.dataset.layoutSlot) return card.dataset.layoutSlot;
     const index = savedBlocks.length;
-    savedBlocks.push(blockReaders.get(card)(uploads));
+    savedBlocks.push(readVisualBlock(card, uploads, preview));
     return index;
   })));
   const content = {
@@ -278,17 +324,122 @@ function readPost(uploads) {
     summary: byId('post-summary').value.trim(),
     author: byId('post-author').value.trim(),
     category: byId('post-category').value.trim(),
-    cover: readCover(uploads),
+    cover: preview ? readForPreview(readCover, uploads, {}) : readCover(uploads),
     blocks: savedBlocks,
     layout
   };
-  if (!content.title) throw new Error('Vyplň název příspěvku.');
+  if (!preview && !content.title) throw new Error('Vyplň název příspěvku.');
   if (content.type === 'event') {
-    content.event = readEvent();
+    const event = preview ? readForPreview(readEvent, [], null) : readEvent();
+    if (!preview || event?.startDate) content.event = event;
     content.showInNews = byId('show-news').checked;
   }
-  if (status === 'published') validatePublication(content, uploads);
-  return { status, content, published_on: byId('post-date').value };
+  if (!preview && status === 'published') validatePublication(content, uploads);
+  return { status, content, published_on: byId('post-date').value || pragueToday() };
+}
+
+function readForPreview(read, uploads, fallback) {
+  try { return read(uploads); } catch { return fallback; }
+}
+
+function readVisualBlock(card, uploads, preview) {
+  const read = blockReaders.get(card);
+  return preview ? readForPreview(read, uploads, { type: card.dataset.blockType }) : read(uploads);
+}
+
+function localImage(file) {
+  if (!localImages.has(file)) localImages.set(file, URL.createObjectURL(file));
+  return localImages.get(file);
+}
+
+function previewThumbnail(path) {
+  if (!thumbnails.has(path)) {
+    thumbnails.set(path, downloadAttachment(admin, path).then(URL.createObjectURL).catch(() => ''));
+  }
+  return thumbnails.get(path);
+}
+
+function refreshCanvas() {
+  const used = new Set();
+  for (const card of layoutEditor.read().flat(2)) {
+    const target = previews.get(card);
+    if (card.dataset.layoutSlot === 'intro') {
+      target.textContent = byId('post-summary').value.trim() || 'Krátký popis příspěvku';
+      continue;
+    }
+    const uploads = [];
+    const block = card.dataset.layoutSlot === 'cover' ? readForPreview(readCover, uploads, {}) : readVisualBlock(card, uploads, true);
+    const candidate = uploads[0];
+    if (candidate?.kind === 'image') used.add(candidate.file);
+    const src = candidate?.kind === 'image' ? localImage(candidate.file) : block.src;
+    const path = block.type === 'presentation' ? block.slides?.[0] : block.media;
+    const text = block.text || block.title || block.label || block.caption || candidate?.file.name || block.filename || block.url;
+    const old = target.querySelector('img');
+    if (old && old.dataset.source === (src || path)) continue;
+    target.replaceChildren();
+    if (src || path) {
+      const image = node('img');
+      image.alt = block.alt || '';
+      image.draggable = false;
+      image.dataset.source = src || path;
+      target.append(image);
+      if (src) image.src = src;
+      else previewThumbnail(path).then(url => {
+        if (url && image.isConnected) image.src = url;
+      });
+    } else {
+      target.textContent = text || 'Klikni a doplň obsah';
+    }
+  }
+  for (const [file, url] of localImages) {
+    if (!used.has(file)) {
+      URL.revokeObjectURL(url);
+      localImages.delete(file);
+    }
+  }
+  schedulePreview();
+}
+
+function markChanged() {
+  dirty = true;
+  refreshCanvas();
+}
+
+function sendPreview() {
+  if (!previewReady || byId('preview-view').hidden) return;
+  const uploads = [];
+  const draft = readPost(uploads, true);
+  for (const job of uploads) {
+    if (job.kind === 'image') job.result.src = localImage(job.file);
+    else job.result.pendingPresentation = job.file.name;
+  }
+  frame.contentWindow.postMessage({
+    type: 'clanky-working-preview', post: {
+      ...draft.content,
+      title: draft.content.title || 'Nový příspěvek',
+      publishedAt: draft.published_on
+    }
+  }, location.origin);
+}
+
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  if (!byId('preview-view').hidden) previewTimer = setTimeout(sendPreview, 250);
+}
+
+function showView(preview) {
+  byId('canvas-view').hidden = preview;
+  byId('preview-view').hidden = !preview;
+  byId('canvas-tab').setAttribute('aria-pressed', String(!preview));
+  byId('preview-tab').setAttribute('aria-pressed', String(preview));
+  if (preview && !frame.hasAttribute('src')) frame.src = '/akce-a-novinky/?pracovni-nahled=1';
+  else if (preview) sendPreview();
+}
+
+function previewSize(mobile) {
+  frame.classList.toggle('editor-preview-mobile', mobile);
+  byId('preview-desktop').setAttribute('aria-pressed', String(!mobile));
+  byId('preview-mobile').setAttribute('aria-pressed', String(mobile));
 }
 
 function validatePublication(content, uploads) {
@@ -441,13 +592,40 @@ async function applySession(next) {
   }
 }
 
-form.addEventListener('input', () => { dirty = true; });
-form.addEventListener('change', () => { dirty = true; });
+form.addEventListener('input', event => {
+  if (event.target.type !== 'file') markChanged();
+});
+form.addEventListener('change', markChanged);
+form.addEventListener('invalid', event => {
+  const details = event.target.closest('.editor-post-settings');
+  if (details) details.open = true;
+}, true);
 form.addEventListener('submit', savePost);
 byId('post-type').addEventListener('change', setType);
 byId('add-block').addEventListener('click', () => {
   layoutEditor.add(editableBlock({ type: byId('block-type').value }));
-  dirty = true;
+  markChanged();
+});
+byId('close-inspector').addEventListener('click', () => {
+  const card = currentCard;
+  selectCard(null);
+  card?.focus();
+});
+byId('remove-block').addEventListener('click', () => {
+  if (!currentCard || settings.get(currentCard).fixed) return;
+  const card = currentCard;
+  selectCard(null);
+  settings.get(card).panel.remove();
+  layoutEditor.remove(card);
+});
+byId('canvas-tab').addEventListener('click', () => showView(false));
+byId('preview-tab').addEventListener('click', () => showView(true));
+byId('preview-desktop').addEventListener('click', () => previewSize(false));
+byId('preview-mobile').addEventListener('click', () => previewSize(true));
+window.addEventListener('message', event => {
+  if (event.origin !== location.origin || event.source !== frame.contentWindow || event.data?.type !== 'clanky-preview-ready') return;
+  previewReady = true;
+  sendPreview();
 });
 byId('delete-post').addEventListener('click', deletePost);
 byId('new-post').addEventListener('click', () => {

@@ -343,3 +343,6 @@
 .news-powerpoint-controls { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .news-powerpoint-controls button[aria-disabled="true"] { opacity: .55; cursor: default; }
 .news-powerpoint-viewer > p:empty { display: none; }
+
+.news-working-preview > header, .news-working-preview > footer { display: none; }
+.news-working-preview .news-detail { padding-block: 16px 38px; }

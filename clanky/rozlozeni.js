@@ -1,10 +1,13 @@
-export function createLayoutEditor(root, status, changed) {
+export function createLayoutEditor(root, status, changed, selected) {
   let rows = [];
   let picked = null;
+  const dropPositions = new WeakMap();
+  let ghost = null;
 
   function clearSelection(feedback = '') {
-    picked?.querySelector('.editor-drag-handle')?.setAttribute('aria-pressed', 'false');
+    picked?.classList.remove('editor-node-grabbed');
     picked = null;
+    showGhost(null);
     root.classList.remove('editor-layout-moving');
     status.textContent = feedback;
   }
@@ -12,9 +15,9 @@ export function createLayoutEditor(root, status, changed) {
   function choose(card) {
     clearSelection();
     picked = card;
-    picked.querySelector('.editor-drag-handle').setAttribute('aria-pressed', 'true');
+    card.classList.add('editor-node-grabbed');
     root.classList.add('editor-layout-moving');
-    status.textContent = 'Vyber místo pro přesun bloku.';
+    status.textContent = 'Pusť blok na zvýrazněné místo.';
   }
 
   function removeFromLayout(card) {
@@ -33,79 +36,109 @@ export function createLayoutEditor(root, status, changed) {
     rows = rows.map(row => row.filter(column => column.length)).filter(row => row.length);
   }
 
-  function target(label, onMove, className = '') {
+  function placement(card, destination) {
+    if (destination.before === card) return null;
+    const draft = rows.map(row => row.map(column => column.filter(item => item !== card)));
+    if (destination.columnIndex === undefined) {
+      draft.splice(destination.rowIndex, 0, [[card]]);
+    } else {
+      const row = draft[destination.rowIndex];
+      if (destination.newColumn) row.splice(destination.columnIndex, 0, [card]);
+      else {
+        const column = row[destination.columnIndex];
+        column.splice(destination.before ? column.indexOf(destination.before) : column.length, 0, card);
+      }
+    }
+    return draft.map(row => row.filter(column => column.length)).filter(row => row.length);
+  }
+
+  function showGhost(destination) {
+    ghost?.remove();
+    ghost = null;
+    const draft = destination && picked && placement(picked, destination);
+    if (!draft) return;
+    ghost = document.createElement('div');
+    ghost.className = 'editor-layout-ghost';
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.inert = true;
+    for (const row of draft) {
+      const columns = rowElement(row.length);
+      for (const entries of row) {
+        const column = document.createElement('div');
+        column.className = 'editor-layout-cell';
+        for (const card of entries) {
+          const copy = card.cloneNode(true);
+          copy.classList.toggle('editor-layout-ghost-picked', card === picked);
+          column.append(copy);
+        }
+        columns.append(column);
+      }
+      ghost.append(columns);
+    }
+    root.append(ghost);
+  }
+
+  function target(label, destination, className, preview) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'editor-drop ' + className;
-    button.textContent = label;
-    function move() {
+    button.setAttribute('aria-label', label);
+    if (preview) button.dataset.preview = preview;
+    dropPositions.set(button, destination);
+    button.addEventListener('click', () => {
       if (!picked) return;
       const card = picked;
-      if (!onMove(card)) return;
-      compact();
+      const draft = placement(card, destination);
+      if (!draft) return;
+      rows = draft;
       clearSelection('Blok byl přesunut.');
       render();
       changed();
-      card.querySelector('.editor-drag-handle').focus();
-    }
-    button.addEventListener('click', move);
+      card.focus({ preventScroll: true });
+    });
     return button;
   }
 
-  function rowTarget(index, label) {
-    return target(label, card => {
-      removeFromLayout(card);
-      rows.splice(index, 0, [[card]]);
-      return true;
-    });
-  }
-
-  function columnTarget(row, index) {
-    return target('Nový sloupec ' + (index + 1), card => {
-      removeFromLayout(card);
-      row.splice(index, 0, [card]);
-      return true;
-    });
-  }
-
-  function blockTarget(column, before) {
-    return target(before ? 'Vložit blok sem' : 'Přidat na konec sloupce', card => {
-      if (card === before) return false;
-      removeFromLayout(card);
-      column.splice(before ? column.indexOf(before) : column.length, 0, card);
-      return true;
-    });
+  function rowElement(count) {
+    const element = document.createElement('div');
+    element.className = 'editor-layout-cells';
+    element.style.setProperty('--layout-column-count', count);
+    if (count === 2) element.classList.add('editor-layout-pair');
+    return element;
   }
 
   function render() {
     const fragment = document.createDocumentFragment();
-    rows.forEach((row, index) => {
-      fragment.append(rowTarget(index, 'Nový řádek sem'));
-      const columns = document.createElement('div');
-      columns.className = 'editor-layout-cells';
-      columns.style.setProperty('--layout-column-count', row.length);
-      const positions = document.createElement('div');
-      positions.className = 'editor-column-positions';
-      for (let i = 0; i <= row.length; i++) positions.append(columnTarget(row, i));
-      fragment.append(positions);
-      for (const entries of row) {
+    rows.forEach((row, rowIndex) => {
+      fragment.append(target('Vložit do nového řádku ' + (rowIndex + 1), { rowIndex }, 'editor-drop-row', 'Nový řádek'));
+      const columns = rowElement(row.length);
+      row.forEach((entries, columnIndex) => {
         const column = document.createElement('div');
         column.className = 'editor-layout-cell';
-        for (const card of entries) column.append(blockTarget(entries, card), card);
-        column.append(blockTarget(entries));
+        column.append(target('Vložit do nového sloupce ' + (columnIndex + 1), { rowIndex, columnIndex, newColumn: true }, 'editor-drop-column', 'Nový sloupec'));
+        for (const card of entries) column.append(
+          target('Vložit před blok', { rowIndex, columnIndex, before: card }, 'editor-drop-block', 'Ve stejném sloupci'),
+          card
+        );
+        column.append(target('Vložit na konec sloupce', { rowIndex, columnIndex }, 'editor-drop-block', 'Ve stejném sloupci'));
+        if (columnIndex === row.length - 1) column.append(target(
+          'Vložit do nového sloupce ' + (columnIndex + 2),
+          { rowIndex, columnIndex: columnIndex + 1, newColumn: true },
+          'editor-drop-column editor-drop-after', 'Nový sloupec'
+        ));
         columns.append(column);
-      }
+      });
       fragment.append(columns);
     });
-    fragment.append(rowTarget(rows.length, 'Nový řádek na konec'));
+    fragment.append(target('Vložit do nového řádku na konci', { rowIndex: rows.length }, 'editor-drop-row', 'Nový řádek'));
     root.replaceChildren(fragment);
   }
 
   root.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || !picked) return;
-    const handle = picked.querySelector('.editor-drag-handle');
+    const card = picked;
     clearSelection('Přesun byl zrušen.');
-    handle?.focus();
+    card.focus();
   });
 
   return {
@@ -118,7 +151,8 @@ export function createLayoutEditor(root, status, changed) {
       clearSelection();
       rows.push([[card]]);
       render();
-      card.querySelector('.editor-drag-handle').focus();
+      selected(card);
+      card.focus({ preventScroll: true });
     },
     remove(card) {
       removeFromLayout(card);
@@ -130,13 +164,11 @@ export function createLayoutEditor(root, status, changed) {
     read() {
       return rows;
     },
-    bind(card, handle) {
+    bind(card) {
       let pointer = null;
       let suppressClick = false;
       let hovered = null;
       let animation = 0;
-      handle.classList.add('editor-drag-handle');
-      handle.setAttribute('aria-pressed', 'false');
 
       function targetAt(x, y) {
         const candidate = document.elementFromPoint(x, y)?.closest('.editor-drop');
@@ -144,9 +176,11 @@ export function createLayoutEditor(root, status, changed) {
       }
 
       function highlight(target) {
+        if (hovered === target) return;
         hovered?.classList.remove('editor-drop-active');
         hovered = target;
         hovered?.classList.add('editor-drop-active');
+        showGhost(hovered && dropPositions.get(hovered));
       }
 
       function scrollAtEdge() {
@@ -161,21 +195,25 @@ export function createLayoutEditor(root, status, changed) {
         animation = requestAnimationFrame(scrollAtEdge);
       }
 
-      handle.addEventListener('click', () => {
-        if (suppressClick) {
-          suppressClick = false;
-          return;
-        }
-        if (picked === card) clearSelection();
-        else choose(card);
+      card.addEventListener('click', () => {
+        if (!suppressClick) selected(card);
       });
-      handle.addEventListener('pointerdown', event => {
+      card.addEventListener('keydown', event => {
+        if (event.key !== ' ' || event.altKey || event.ctrlKey || event.metaKey) return;
+        event.preventDefault();
+        if (picked === card) clearSelection();
+        else {
+          choose(card);
+          status.textContent = 'Klávesou Tab vyber místo, Enter blok vloží.';
+        }
+      });
+      card.addEventListener('pointerdown', event => {
         if (!event.isPrimary || event.button !== 0) return;
         suppressClick = false;
         pointer = { id: event.pointerId, startX: event.clientX, startY: event.clientY, moving: false };
-        handle.setPointerCapture(event.pointerId);
+        card.setPointerCapture(event.pointerId);
       });
-      handle.addEventListener('pointermove', event => {
+      card.addEventListener('pointermove', event => {
         if (pointer?.id !== event.pointerId) return;
         pointer.x = event.clientX;
         pointer.y = event.clientY;
@@ -200,8 +238,8 @@ export function createLayoutEditor(root, status, changed) {
         if (drop) drop.click();
         if (picked === card) clearSelection('Přesun byl zrušen.');
       }
-      handle.addEventListener('pointerup', end);
-      handle.addEventListener('pointercancel', end);
+      card.addEventListener('pointerup', end);
+      card.addEventListener('pointercancel', end);
     }
   };
 }

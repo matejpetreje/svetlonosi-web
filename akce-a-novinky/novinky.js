@@ -260,6 +260,8 @@ function resourceLink(url, label, className) {
   return link;
 }
 
+let detailEvents;
+
 function resizeInstagram(frame, origin) {
   window.addEventListener('message', event => {
     if (event.origin !== origin || event.source !== frame.contentWindow) return;
@@ -273,7 +275,7 @@ function resizeInstagram(frame, origin) {
     if (message?.type === 'MEASURE' && Number.isFinite(height) && height >= 100 && height <= 12000) {
       frame.style.height = Math.ceil(height) + 'px';
     }
-  });
+  }, { signal: detailEvents?.signal });
 }
 
 function embed(block) {
@@ -458,6 +460,7 @@ function powerpointViewer(title, mediaPath, slides) {
 }
 
 function contentBlock(block) {
+  if (block.pendingPresentation) return element('p', block.pendingPresentation + ' · náhled snímků vznikne při uložení.', 'news-empty');
   switch (block.type) {
     case 'heading':
       return element('h2', block.text);
@@ -485,11 +488,14 @@ function contentBlock(block) {
 }
 
 function renderDetail(source) {
+  detailEvents?.abort();
+  detailEvents = new AbortController();
+  detail.replaceChildren();
   const back = element('a', '← Akce a novinky', 'news-back');
   back.href = './';
   overview.hidden = true;
   detail.hidden = false;
-  detail.append(back);
+  if (!params.has('pracovni-nahled')) detail.append(back);
 
   if (!source) {
     detail.append(element('h1', 'Příspěvek se nepodařilo najít'));
@@ -531,7 +537,22 @@ function renderDetail(source) {
 
 try {
   const preview = params.get('nahled');
-  if (preview !== null) {
+  if (params.has('pracovni-nahled') && window.parent !== window) {
+    document.body.classList.add('news-working-preview');
+    overview.hidden = true;
+    detail.hidden = false;
+    detail.append(element('p', 'Načítám náhled…', 'news-empty'));
+    mediaClient = editorialClient();
+    window.addEventListener('message', event => {
+      if (event.source !== window.parent || event.origin !== location.origin ||
+          event.data?.type !== 'clanky-working-preview' || !event.data.post) return;
+      renderDetail(event.data.post);
+    });
+    detail.addEventListener('click', event => {
+      if (event.target.closest('a')) event.preventDefault();
+    });
+    window.parent.postMessage({ type: 'clanky-preview-ready' }, location.origin);
+  } else if (preview !== null) {
     mediaClient = editorialClient();
     const { data: allowed } = await mediaClient.rpc('clanky_can_edit');
     if (allowed !== true) throw new Error('Náhled je dostupný po přihlášení do redakce.');
