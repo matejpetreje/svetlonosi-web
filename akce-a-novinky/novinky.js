@@ -5,8 +5,7 @@ import { downloadAttachment, editorialClient, fields, loadPosts, postFromRow, pr
 const overview = document.querySelector('#overview');
 const detail = document.querySelector('#post-detail');
 const archive = document.querySelector('#post-archive');
-const params = new URLSearchParams(location.search);
-const archiveType = params.get('prehled');
+let params = new URLSearchParams(location.search);
 const search = document.querySelector('#news-search');
 const category = document.querySelector('#news-category');
 const cards = document.querySelector('#news-cards');
@@ -132,7 +131,9 @@ function setUpArchive(posts, showEvents) {
   document.querySelector('#event-status-field').hidden = !showEvents;
   document.querySelector('#news-filters').classList.toggle('news-filters-events', showEvents);
   const categories = [...new Set(posts.map(post => post.category))].sort((a, b) => a.localeCompare(b, 'cs'));
-  for (const name of categories) category.add(new Option(name, name));
+  search.value = '';
+  status.value = '';
+  category.replaceChildren(new Option('Všechny', ''), ...categories.map(name => new Option(name, name)));
 
   function renderMatches() {
     const words = normalized(search.value).split(/\s+/);
@@ -144,10 +145,10 @@ function setUpArchive(posts, showEvents) {
     results.textContent = 'Počet výsledků: ' + matches.length;
   }
 
-  document.querySelector('#news-filters').addEventListener('submit', event => event.preventDefault());
-  search.addEventListener('input', renderMatches);
-  category.addEventListener('change', renderMatches);
-  status.addEventListener('change', renderMatches);
+  document.querySelector('#news-filters').onsubmit = event => event.preventDefault();
+  search.oninput = renderMatches;
+  category.onchange = renderMatches;
+  status.onchange = renderMatches;
   renderMatches();
 }
 
@@ -407,8 +408,14 @@ function powerpointViewer(title, mediaPath, slides) {
 
   const corrected = loadCorrectedSlides(mediaPath);
   const cached = new Map();
-  let current = 0;
+  const signal = detailEvents?.signal;
+  let wanted = 0;
+  let shown = -1;
+  let order = 0;
   let source = '';
+  signal?.addEventListener('abort', () => {
+    if (source) URL.revokeObjectURL(source);
+  }, { once: true });
 
   function getSlide(index) {
     if (!cached.has(index)) {
@@ -426,35 +433,55 @@ function powerpointViewer(title, mediaPath, slides) {
     return cached.get(index);
   }
 
+  function updateControls() {
+    previous.setAttribute('aria-disabled', String(wanted === 0));
+    next.setAttribute('aria-disabled', String(wanted === slides.length - 1));
+  }
+
   async function showSlide(index) {
-    if (index < 0 || index >= slides.length) return;
-    current = index;
-    previous.setAttribute('aria-disabled', String(index === 0));
-    next.setAttribute('aria-disabled', String(index === slides.length - 1));
-    position.textContent = (index + 1) + ' / ' + slides.length;
-    image.alt = title + ' · snímek ' + (index + 1);
-    image.removeAttribute('src');
-    if (source) URL.revokeObjectURL(source);
-    source = '';
-    status.textContent = 'Načítám snímek…';
+    if (index < 0 || index >= slides.length || signal?.aborted) return;
+    const request = ++order;
+    wanted = index;
+    updateControls();
+    if (shown === -1) status.textContent = 'Načítám snímek…';
+    else status.textContent = '';
+    if (shown === index) return;
+
+    let incoming = '';
     try {
       const file = await getSlide(index);
-      if (current !== index || source) return;
-      source = URL.createObjectURL(file);
-      image.src = source;
+      if (request !== order || signal?.aborted) return;
+      const ready = element('img');
+      ready.alt = title + ' · snímek ' + (index + 1);
+      incoming = URL.createObjectURL(file);
+      ready.src = incoming;
+      await ready.decode();
+      if (request !== order || signal?.aborted) return;
+      if (shown === -1) figure.style.aspectRatio = ready.naturalWidth + ' / ' + ready.naturalHeight;
+      figure.replaceChildren(ready);
+      if (source) URL.revokeObjectURL(source);
+      source = incoming;
+      incoming = '';
+      shown = index;
+      position.textContent = (shown + 1) + ' / ' + slides.length;
       status.textContent = '';
       if (index + 1 < slides.length) getSlide(index + 1).catch(() => {});
     } catch {
-      if (current === index) status.textContent = 'Snímek se nepodařilo načíst.';
+      if (request !== order || signal?.aborted) return;
+      if (shown !== -1) wanted = shown;
+      updateControls();
+      status.textContent = 'Snímek se nepodařilo načíst.';
+    } finally {
+      if (incoming) URL.revokeObjectURL(incoming);
     }
   }
 
-  previous.addEventListener('click', () => showSlide(current - 1));
-  next.addEventListener('click', () => showSlide(current + 1));
+  previous.addEventListener('click', () => showSlide(wanted - 1));
+  next.addEventListener('click', () => showSlide(wanted + 1));
   viewer.addEventListener('keydown', event => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
-    showSlide(current + (event.key === 'ArrowRight' ? 1 : -1));
+    showSlide(wanted + (event.key === 'ArrowRight' ? 1 : -1));
   });
   showSlide(0);
   return viewer;
@@ -572,7 +599,7 @@ try {
     detail.prepend(banner);
   } else {
     mediaClient = editorialClient(true);
-    renderPublicPosts((await loadPosts(mediaClient, true)).map(postFromRow));
+    startPublicNavigation((await loadPosts(mediaClient, true)).map(postFromRow));
   }
 } catch (error) {
   if (params.has('nahled')) {
@@ -581,30 +608,83 @@ try {
     const editor = element('a', 'Přejít do redakce', 'news-back');
     editor.href = '/clanky/';
     detail.append(editor);
+  } else if (document.documentElement.dataset.newsPending) {
+    renderDetail(null);
+    detail.querySelector('h1').textContent = 'Obsah se nepodařilo načíst';
   } else {
     cards.replaceChildren(element('p', 'Obsah se nepodařilo načíst. Zkus obnovit stránku.', 'news-empty'));
     agenda.textContent = 'Kalendář se nepodařilo načíst.';
   }
   console.error(error);
+} finally {
+  delete document.documentElement.dataset.newsPending;
 }
 
-function renderPublicPosts(posts) {
-
+function startPublicNavigation(posts) {
   const news = posts.filter(post => post.type === 'article' || post.showInNews);
   const events = posts.filter(post => post.type === 'event' && post.event)
     .sort((a, b) => a.event.startDate.localeCompare(b.event.startDate));
   const upcoming = events.filter(post => !isPast(post));
   const past = events.filter(isPast).reverse();
-  const slug = params.get('prispevek');
+  let overviewReady = false;
 
-  if (slug) {
-    renderDetail(posts.find(post => post.slug === slug));
-  } else if (archiveType === 'novinky' || archiveType === 'akce') {
-    const showEvents = archiveType === 'akce';
-    setUpArchive(showEvents ? [...upcoming, ...past] : news, showEvents);
-  } else {
-    renderCards(cards, news.slice(0, 3), 'Zatím tu nejsou žádné novinky.');
-    renderCards(document.querySelector('#event-cards'), [...past, ...upcoming].slice(0, 3), 'Zatím tu nejsou žádné akce.');
-    setUpCalendar(events, upcoming);
+  function renderRoute() {
+    params = new URLSearchParams(location.search);
+    const slug = params.get('prispevek');
+    const archiveType = params.get('prehled');
+    const showArchive = !slug && ['novinky', 'akce'].includes(archiveType);
+    const showOverview = !slug && !showArchive;
+    overview.hidden = !showOverview;
+    archive.hidden = !showArchive;
+    detail.hidden = !slug;
+
+    if (slug) {
+      renderDetail(posts.find(post => post.slug === slug));
+      return;
+    }
+    detailEvents?.abort();
+    detail.replaceChildren();
+    if (showArchive) {
+      const showEvents = archiveType === 'akce';
+      setUpArchive(showEvents ? [...upcoming, ...past] : news, showEvents);
+    } else {
+      document.title = 'Akce a novinky — Světlonoši';
+      if (!overviewReady) {
+        renderCards(cards, news.slice(0, 3), 'Zatím tu nejsou žádné novinky.');
+        renderCards(document.querySelector('#event-cards'), [...past, ...upcoming].slice(0, 3), 'Zatím tu nejsou žádné akce.');
+        setUpCalendar(events, upcoming);
+        overviewReady = true;
+      }
+    }
   }
+
+  renderRoute();
+  document.addEventListener('click', event => {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest('a[href]');
+    if (!link || (link.target && link.target !== '_self') || link.hasAttribute('download')) return;
+    const url = new URL(link.href);
+    if (url.origin !== location.origin || url.pathname !== location.pathname || url.hash) return;
+    const query = url.searchParams;
+    if ([...query.keys()].some(key => key !== 'prispevek' && key !== 'prehled')) return;
+    if (url.href === location.href && !link.matches('.news-back')) return;
+
+    event.preventDefault();
+    history.replaceState({ ...history.state, newsScroll: window.scrollY }, '');
+    history.pushState({ newsScroll: 0 }, '', url);
+    renderRoute();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    const heading = document.querySelector('main h1:not([hidden])');
+    const activeHeading = [overview, archive, detail].find(view => !view.hidden)?.querySelector('h1') || heading;
+    if (activeHeading) {
+      activeHeading.tabIndex = -1;
+      activeHeading.focus({ preventScroll: true });
+    }
+  });
+  window.addEventListener('popstate', event => {
+    renderRoute();
+    if (Number.isFinite(event.state?.newsScroll)) {
+      window.scrollTo({ top: event.state.newsScroll, behavior: 'instant' });
+    }
+  });
 }

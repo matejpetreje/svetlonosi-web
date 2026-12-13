@@ -6,6 +6,19 @@
 }
 
 .news-page [hidden] { display: none; }
+#news-route-status { display: none; }
+html[data-news-pending] #overview { display: none; }
+html[data-news-pending] #news-route-status {
+  display: block;
+  min-height: 54vh;
+  padding-block: 42px;
+  color: var(--news-muted);
+}
+.news-page > header, .news-page > footer {
+  background: #101115;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 .news-page nav a[aria-current="page"] { color: var(--news-gold); }
 .news-page :where(a, button, input, select):focus-visible {
   outline: 2px solid var(--news-gold);
@@ -336,12 +349,25 @@
 
 .news-powerpoint > .btn { margin-right: 8px; }
 .news-powerpoint .news-empty { margin-top: 8px; }
-.news-powerpoint-viewer { display: grid; gap: 10px; margin-top: 17px; }
-.news-detail .news-powerpoint-slide { width: 100%; margin: 0; }
-.news-detail .news-powerpoint-slide img { display: block; width: 100%; height: auto; max-height: none; border-radius: 6px; }
-.news-detail .news-powerpoint-slide img:not([src]) { aspect-ratio: 16 / 9; background: var(--news-card); }
+.news-powerpoint-viewer { position: relative; display: grid; gap: 10px; margin-top: 17px; }
+.news-detail .news-powerpoint-slide {
+  width: 100%;
+  margin: 0;
+  aspect-ratio: 16 / 9;
+  background: var(--news-card);
+  border-radius: 6px;
+}
+.news-detail .news-powerpoint-slide img { display: block; width: 100%; height: 100%; max-height: none; object-fit: contain; border-radius: 6px; }
+.news-detail .news-powerpoint-slide img:not([src]) { visibility: hidden; }
 .news-powerpoint-controls { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .news-powerpoint-controls button[aria-disabled="true"] { opacity: .55; cursor: default; }
+.news-powerpoint-viewer > p {
+  position: absolute;
+  inset: 12px 12px auto auto;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: var(--news-card);
+}
 .news-powerpoint-viewer > p:empty { display: none; }
 
 .news-working-preview > header, .news-working-preview > footer { display: none; }

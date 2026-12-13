@@ -7,8 +7,15 @@
   <meta name="description" content="Novinky, pozvánky a kalendář akcí Světlonošů.">
   <link rel="icon" type="image/png" href="/assets/favicon.png?v=lucerna">
   <link rel="stylesheet" href="/styles.css?v=20261112-home-channels">
-  <link rel="stylesheet" href="./novinky.css?v=formatovany-text">
-  <script type="module" src="./novinky.js?v=formatovany-text"></script>
+  <link rel="stylesheet" href="./novinky.css?v=stabilni-navigace">
+  <script>
+    const route = new URLSearchParams(location.search);
+    if (route.has('prispevek') || route.has('nahled') || (route.has('pracovni-nahled') && parent !== window) ||
+        ['akce', 'novinky'].includes(route.get('prehled'))) {
+      document.documentElement.dataset.newsPending = 'true';
+    }
+  </script>
+  <script type="module" src="./novinky.js?v=stabilni-navigace"></script>
 </head>
 <body class="news-page">
   <header>
@@ -29,6 +36,7 @@
   </header>
 
   <main>
+    <p id="news-route-status" class="container" role="status">Načítám obsah…</p>
     <div id="overview">
       <section class="news-hero">
         <div class="container">
