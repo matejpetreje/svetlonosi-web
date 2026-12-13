@@ -1,6 +1,6 @@
 import { downloadAttachment, editorialClient, fields, loadPosts, maxMediaSize, mediaBucket, powerpointMime, pragueToday } from '/js/clanky-data.js?v=2';
 import { renderRichText } from '/js/clanky-rich-text.js?v=1';
-import { richTextField } from './formatovani.js?v=1';
+import { richTextField } from './formatovani.js?v=2';
 import { articleLayout, withStandaloneMediaText } from '/js/clanky-layout.js?v=2';
 import { createLayoutEditor } from './rozlozeni.js?v=2';
 import { renderPowerPoint } from './powerpoint.js?v=1';

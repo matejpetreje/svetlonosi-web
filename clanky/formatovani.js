@@ -54,10 +54,11 @@ export function richTextField(parent, title, data, { inline = false, max } = {})
     editor.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
-  function apply(command, value = null) {
+  function apply(command, value = null, resetCommand = null) {
     restore();
     document.execCommand('styleWithCSS', false, false);
-    document.execCommand(command, false, value);
+    const selectedCommand = resetCommand && document.queryCommandState(command) ? resetCommand : command;
+    document.execCommand(selectedCommand, false, value);
     changed();
   }
 
@@ -93,6 +94,11 @@ export function richTextField(parent, title, data, { inline = false, max } = {})
     ['S', 'Přeškrtnutí', 'strikeThrough']
   ].forEach(([label, name, command]) => tool(label, name, () => apply(command), command));
   if (!inline) {
+    [
+      ['Vlevo', 'Zarovnat vlevo', 'justifyLeft'],
+      ['Vpravo', 'Zarovnat vpravo', 'justifyRight'],
+      ['Do bloku', 'Zarovnat do bloku', 'justifyFull']
+    ].forEach(([label, name, command]) => tool(label, name, () => apply(command, null, 'justifyLeft'), command));
     tool('• Seznam', 'Odrážky', () => apply('insertUnorderedList'), 'insertUnorderedList');
     tool('1. Seznam', 'Číslovaný seznam', () => apply('insertOrderedList'), 'insertOrderedList');
   }
