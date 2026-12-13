@@ -7,8 +7,8 @@
   <title>Redakce — Světlonoši</title>
   <link rel="icon" href="/assets/favicon.png?v=lucerna">
   <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="./redakce.css">
-  <script type="module" src="./redakce.js?v=instagram-popis"></script>
+  <link rel="stylesheet" href="./redakce.css?v=rozlozeni">
+  <script type="module" src="./redakce.js?v=rozlozeni"></script>
 </head>
 <body class="editor-page">
   <header>
@@ -76,12 +76,10 @@
             <label class="editor-checkbox"><input id="show-news" type="checkbox"> Zobrazit také v Novinkách</label>
           </fieldset>
           <fieldset>
-            <legend>Úvodní obrázek</legend>
-            <div id="cover-field"></div>
-          </fieldset>
-          <fieldset>
-            <legend>Obsah</legend>
+            <legend>Obsah a rozložení</legend>
+            <p class="editor-help">Blok chyť za Přesunout. Můžeš ho vložit do sloupce, přidat vedle něj sloupec nebo ho přesunout do samostatného řádku. Tlačítko Přesunout funguje i klepnutím.</p>
             <div id="blocks" class="editor-blocks"></div>
+            <p class="editor-help" id="layout-status" role="status"></p>
             <div class="editor-add">
               <label><span>Typ bloku</span><select id="block-type">
                 <option value="text">Text</option>

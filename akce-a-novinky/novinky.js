@@ -1,3 +1,4 @@
+import { articleLayout } from '/js/clanky-layout.js?v=1';
 import { downloadAttachment, editorialClient, fields, loadPosts, postFromRow, pragueToday } from '/js/clanky-data.js?v=2';
 
 const overview = document.querySelector('#overview');
@@ -290,7 +291,7 @@ function embed(block) {
   if (!instagram && !fromStorage && !googleSlides && !uploadedPresentation) return null;
 
   const title = block.title || (instagram ? 'Příspěvek na Instagramu' : 'Interaktivní prezentace');
-  const wrapper = element('section', '', instagram ? 'news-photo-pair news-instagram' : 'news-embed');
+  const wrapper = element('section', '', instagram ? 'news-instagram' : 'news-embed');
   const frame = element('iframe');
   frame.title = title;
   frame.referrerPolicy = 'strict-origin-when-cross-origin';
@@ -301,11 +302,8 @@ function embed(block) {
     frame.setAttribute('scrolling', 'no');
     frame.src = source.href;
     resizeInstagram(frame, source.origin);
-    const copy = element('div', '', 'news-instagram-copy');
-    copy.append(element('h2', title));
-    if (block.sideText) copy.append(element('p', block.sideText, 'news-text'));
-    copy.append(resourceLink(url, 'Otevřít na Instagramu', 'news-embed-fallback'));
-    wrapper.append(copy, frame);
+    wrapper.append(element('h2', title), frame, resourceLink(url, 'Otevřít na Instagramu', 'news-embed-fallback'));
+    if (block.sideText) wrapper.append(element('p', block.sideText, 'news-text'));
   } else if (fromStorage) {
     wrapper.append(element('h2', title));
     const message = element('p', 'Načítám prezentaci…', 'news-empty');
@@ -513,20 +511,22 @@ function renderDetail(post) {
     if (post.event.location) info.append(document.createTextNode(' · ' + post.event.location));
     intro.append(info);
   }
-  const blocks = [...(post.blocks || [])];
-  const cover = post.cover && contentBlock({ ...post.cover, type: 'image', sideText: '' });
-  if (cover) {
-    while (['text', 'heading'].includes(blocks[0]?.type)) intro.append(contentBlock(blocks.shift()));
-    const row = element('div', '', 'news-photo-pair news-detail-lead');
-    row.append(intro, cover);
-    article.append(row);
-  } else {
-    article.append(intro);
-  }
   const body = element('div', '', 'news-article-body');
-  for (const block of blocks) {
-    const node = contentBlock(block);
-    if (node) body.append(node);
+  for (const entries of articleLayout(post)) {
+    const row = element('div', '', 'news-content-row');
+    row.style.setProperty('--layout-column-count', entries.length);
+    if (entries.length === 2) row.classList.add('news-content-row-pair');
+    if (entries.length === 1) row.classList.add('news-content-row-single');
+    for (const keys of entries) {
+      const column = element('div', '', 'news-content-column');
+      for (const key of keys) {
+        const block = key === 'cover' ? { ...post.cover, type: 'image', sideText: '' } : post.blocks?.[key];
+        const rendered = key === 'intro' ? intro : block && contentBlock(block);
+        if (rendered) column.append(rendered);
+      }
+      if (column.childElementCount) row.append(column);
+    }
+    if (row.childElementCount) body.append(row);
   }
   article.append(body);
   detail.append(article);

@@ -1,4 +1,6 @@
 import { editorialClient, fields, loadPosts, maxMediaSize, mediaBucket, powerpointMime, pragueToday } from '/js/clanky-data.js?v=2';
+import { articleLayout } from '/js/clanky-layout.js?v=1';
+import { createLayoutEditor } from './rozlozeni.js?v=1';
 import { renderPowerPoint } from './powerpoint.js?v=1';
 
 const byId = id => document.getElementById(id);
@@ -16,6 +18,7 @@ let dirty = false;
 let busy = false;
 let authCheck = 0;
 const blockReaders = new WeakMap();
+const layoutEditor = createLayoutEditor(blocks, byId('layout-status'), () => { dirty = true; });
 
 function node(tag, text, className) {
   const result = document.createElement(tag);
@@ -27,7 +30,7 @@ function node(tag, text, className) {
 function button(label, onClick) {
   const control = node('button', label, 'btn');
   control.type = 'button';
-  control.addEventListener('click', onClick);
+  if (onClick) control.addEventListener('click', onClick);
   return control;
 }
 
@@ -114,24 +117,22 @@ function address(value, kind) {
   return local ? url.pathname + url.search + url.hash : url.href;
 }
 
-function addBlock(data) {
-  const section = node('section', '', 'editor-block');
+function editableCard(label, fixed = false) {
+  const card = node('section', '', 'editor-block');
   const top = node('div', '', 'editor-toolbar');
   const controls = node('div');
-  controls.append(
-    button('Nahoru', () => {
-      if (section.previousElementSibling) blocks.insertBefore(section, section.previousElementSibling);
-      dirty = true;
-    }),
-    button('Dolů', () => {
-      if (section.nextElementSibling) blocks.insertBefore(section.nextElementSibling, section);
-      dirty = true;
-    }),
-    button('Odebrat', () => { section.remove(); dirty = true; })
-  );
-  top.append(node('strong', blockLabels[data.type]), controls);
-  section.append(top);
+  const handle = button('⠿ Přesunout');
+  handle.setAttribute('aria-label', 'Přesunout blok ' + label);
+  controls.append(handle);
+  if (!fixed) controls.append(button('Odebrat', () => layoutEditor.remove(card)));
+  top.append(node('strong', label), controls);
+  card.append(top);
+  layoutEditor.bind(card, handle);
+  return card;
+}
 
+function editableBlock(data) {
+  const section = editableCard(blockLabels[data.type]);
   let read;
   if (data.type === 'text' || data.type === 'heading') {
     const text = input(section, blockLabels[data.type], data.text, data.type === 'text' ? { max: 15000, rows: 5 } : { max: 150 });
@@ -140,7 +141,7 @@ function addBlock(data) {
     const labelKey = data.type === 'link' ? 'label' : 'title';
     const name = input(section, 'Popisek', data[labelKey]);
     const url = input(section, 'Adresa', data.url, { max: 2500 });
-    const sideText = data.type === 'instagram' ? input(section, 'Text vlevo od příspěvku', data.sideText, { max: 15000, rows: 4 }) : null;
+    const sideText = data.type === 'instagram' ? input(section, 'Doprovodný text', data.sideText, { max: 15000, rows: 4 }) : null;
     read = () => ({
       type: data.type,
       [labelKey]: name.value.trim(),
@@ -163,7 +164,7 @@ function addBlock(data) {
     };
   }
   blockReaders.set(section, read);
-  blocks.append(section);
+  return section;
 }
 
 let readCover;
@@ -186,8 +187,6 @@ function edit(row) {
   selected = row;
   dirty = false;
   form.reset();
-  blocks.replaceChildren();
-  byId('cover-field').replaceChildren();
   message.textContent = '';
   const data = row?.content || {};
   const event = data.event || {};
@@ -208,10 +207,17 @@ function edit(row) {
   byId('event-end-time').value = event.endTime || oldEndTime;
   byId('event-location').value = event.location || '';
   byId('show-news').checked = Boolean(data.showInNews);
-  const cover = imageOrPresentation(byId('cover-field'), data.cover || {}, 'image');
-  const coverAlt = input(byId('cover-field'), 'Popis pro čtečky', data.cover?.alt);
+  const coverCard = editableCard('Úvodní obrázek', true);
+  coverCard.dataset.layoutSlot = 'cover';
+  const cover = imageOrPresentation(coverCard, data.cover || {}, 'image');
+  const coverAlt = input(coverCard, 'Popis pro čtečky', data.cover?.alt);
   readCover = uploads => Object.assign(cover(uploads), { alt: coverAlt.value.trim() });
-  (data.blocks || []).forEach(addBlock);
+  const introCard = editableCard('Úvod článku', true);
+  introCard.dataset.layoutSlot = 'intro';
+  introCard.append(node('p', 'Krátký popis a údaje o akci z horní části formuláře.', 'editor-help'));
+  const cards = (data.blocks || []).map(editableBlock);
+  const slots = new Map([['intro', introCard], ['cover', coverCard], ...cards.map((card, index) => [index, card])]);
+  layoutEditor.load(articleLayout(data, true).map(row => row.map(column => column.map(key => slots.get(key)))));
   setType();
   showSavedLinks(row);
   renderList();
@@ -263,6 +269,13 @@ function readEvent() {
 
 function readPost(uploads) {
   const status = byId('post-status').value;
+  const savedBlocks = [];
+  const layout = layoutEditor.read().map(row => row.map(column => column.map(card => {
+    if (card.dataset.layoutSlot) return card.dataset.layoutSlot;
+    const index = savedBlocks.length;
+    savedBlocks.push(blockReaders.get(card)(uploads));
+    return index;
+  })));
   const content = {
     type: byId('post-type').value,
     title: byId('post-title').value.trim(),
@@ -270,7 +283,8 @@ function readPost(uploads) {
     author: byId('post-author').value.trim(),
     category: byId('post-category').value.trim(),
     cover: readCover(uploads),
-    blocks: [...blocks.children].map(section => blockReaders.get(section)(uploads))
+    blocks: savedBlocks,
+    layout
   };
   if (!content.title) throw new Error('Vyplň název příspěvku.');
   if (content.type === 'event') {
@@ -436,7 +450,7 @@ form.addEventListener('change', () => { dirty = true; });
 form.addEventListener('submit', savePost);
 byId('post-type').addEventListener('change', setType);
 byId('add-block').addEventListener('click', () => {
-  addBlock({ type: byId('block-type').value });
+  layoutEditor.add(editableBlock({ type: byId('block-type').value }));
   dirty = true;
 });
 byId('delete-post').addEventListener('click', deletePost);
