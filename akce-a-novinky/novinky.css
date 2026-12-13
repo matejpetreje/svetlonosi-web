@@ -346,3 +346,9 @@
 
 .news-working-preview > header, .news-working-preview > footer { display: none; }
 .news-working-preview .news-detail { padding-block: 16px 38px; }
+
+.news-rich-text { margin-block: 12px; }
+.news-rich-text > :first-child { margin-top: 0; }
+.news-rich-text > :last-child { margin-bottom: 0; }
+.news-rich-text :is(ul, ol) { padding-inline-start: 1.5em; }
+.news-rich-text a { color: var(--news-gold); }

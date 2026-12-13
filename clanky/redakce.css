@@ -170,3 +170,41 @@
   .editor-layout-cells { grid-template-columns: minmax(0, 1fr); }
   .editor-layout-moving .editor-drop-column { top: 3px; bottom: 3px; }
 }
+
+.editor-format-field { margin-top: 12px; }
+.editor-format-label { margin: 0 0 4px; color: #dfd7c9; font-size: .875rem; }
+.editor-format-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 6px;
+  background: #1e2129;
+  border: 1px solid var(--line);
+  border-radius: 7px 7px 0 0;
+}
+.editor-format-toolbar .btn, .editor-format-toolbar select { width: auto; padding: 4px 7px; font-size: .8rem; }
+.editor-format-toolbar .btn { color: var(--text); }
+.editor-format-toolbar [aria-label="Tučné"] { font-weight: 800; }
+.editor-format-toolbar [aria-label="Kurzíva"] { font-style: italic; }
+.editor-format-toolbar [aria-label="Podtržení"] { text-decoration: underline; }
+.editor-format-toolbar [aria-label="Přeškrtnutí"] { text-decoration: line-through; }
+.editor-format-toolbar .btn[aria-pressed="true"] { border-color: #efbc63; color: #efbc63; }
+.editor-rich-input {
+  min-height: 96px;
+  padding: 8px 10px;
+  color: var(--text);
+  background: #111318;
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 7px 7px;
+  outline-offset: 3px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.editor-rich-inline { min-height: 42px; }
+.editor-rich-input:focus-visible { outline: 2px solid #efbc63; }
+.editor-rich-input > :first-child { margin-top: 0; }
+.editor-rich-input > :last-child { margin-bottom: 0; }
+.editor-rich-input :is(ul, ol) { padding-inline-start: 1.5em; }
+#post-summary-field .editor-rich-input { min-height: 60px; }

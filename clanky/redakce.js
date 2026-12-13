@@ -1,4 +1,6 @@
 import { downloadAttachment, editorialClient, fields, loadPosts, maxMediaSize, mediaBucket, powerpointMime, pragueToday } from '/js/clanky-data.js?v=2';
+import { renderRichText } from '/js/clanky-rich-text.js?v=1';
+import { richTextField } from './formatovani.js?v=1';
 import { articleLayout, withStandaloneMediaText } from '/js/clanky-layout.js?v=2';
 import { createLayoutEditor } from './rozlozeni.js?v=2';
 import { renderPowerPoint } from './powerpoint.js?v=1';
@@ -24,6 +26,7 @@ const thumbnails = new Map();
 const localImages = new Map();
 const frame = byId('working-preview');
 let currentCard = null;
+let summaryEditor;
 let previewTimer;
 let previewReady = false;
 const layoutEditor = createLayoutEditor(blocks, byId('layout-status'), markChanged, selectCard);
@@ -175,8 +178,9 @@ function editableBlock(data) {
   card.dataset.blockType = data.type;
   let read;
   if (data.type === 'text' || data.type === 'heading') {
-    const text = input(panel, blockLabels[data.type], data.text, data.type === 'text' ? { max: 15000, rows: 5 } : { max: 150 });
-    read = () => ({ type: data.type, text: text.value.trim() });
+    const inline = data.type === 'heading';
+    const field = richTextField(panel, blockLabels[data.type], data, { inline, max: inline ? 150 : 15000 });
+    read = (_uploads, validate = true) => ({ type: data.type, ...field.read(validate) });
   } else if (data.type === 'link' || data.type === 'instagram') {
     const labelKey = data.type === 'link' ? 'label' : 'title';
     const name = input(panel, 'Popisek', data[labelKey]);
@@ -235,7 +239,9 @@ function edit(row) {
   byId('post-type').value = data.type || 'article';
   byId('post-status').value = row?.status || 'draft';
   byId('post-title').value = data.title || '';
-  byId('post-summary').value = data.summary || '';
+  const summaryField = byId('post-summary-field');
+  summaryField.replaceChildren();
+  summaryEditor = richTextField(summaryField, 'Krátký popis', { text: data.summary, html: data.summaryHtml }, { max: 400 });
   byId('post-author').value = data.author || 'Světlonoši';
   byId('post-category').value = data.category || '';
   byId('post-date').value = row?.published_on || pragueToday();
@@ -254,7 +260,7 @@ function edit(row) {
   introCard.dataset.layoutSlot = 'intro';
   introPanel.append(button('Otevřít údaje o příspěvku', () => {
     document.querySelector('.editor-post-settings').open = true;
-    byId('post-summary').focus();
+    byId('post-summary-field').querySelector('[role=textbox]').focus();
   }));
   const cards = (data.blocks || []).map(editableBlock);
   const slots = new Map([['intro', introCard], ['cover', coverCard], ...cards.map((card, index) => [index, card])]);
@@ -311,6 +317,7 @@ function readEvent() {
 
 function readPost(uploads, preview = false) {
   const status = byId('post-status').value;
+  const summary = summaryEditor.read(!preview);
   const savedBlocks = [];
   const layout = layoutEditor.read().map(row => row.map(column => column.map(card => {
     if (card.dataset.layoutSlot) return card.dataset.layoutSlot;
@@ -321,7 +328,8 @@ function readPost(uploads, preview = false) {
   const content = {
     type: byId('post-type').value,
     title: byId('post-title').value.trim(),
-    summary: byId('post-summary').value.trim(),
+    summary: summary.text,
+    summaryHtml: summary.html,
     author: byId('post-author').value.trim(),
     category: byId('post-category').value.trim(),
     cover: preview ? readForPreview(readCover, uploads, {}) : readCover(uploads),
@@ -339,7 +347,7 @@ function readPost(uploads, preview = false) {
 }
 
 function readForPreview(read, uploads, fallback) {
-  try { return read(uploads); } catch { return fallback; }
+  try { return read(uploads, false); } catch { return fallback; }
 }
 
 function readVisualBlock(card, uploads, preview) {
@@ -364,7 +372,9 @@ function refreshCanvas() {
   for (const card of layoutEditor.read().flat(2)) {
     const target = previews.get(card);
     if (card.dataset.layoutSlot === 'intro') {
-      target.textContent = byId('post-summary').value.trim() || 'Krátký popis příspěvku';
+      const summary = summaryEditor.read(false);
+      target.replaceChildren();
+      renderRichText(target, summary.text || 'Krátký popis příspěvku', summary.html, { inline: true, links: false });
       continue;
     }
     const uploads = [];
@@ -388,7 +398,7 @@ function refreshCanvas() {
         if (url && image.isConnected) image.src = url;
       });
     } else {
-      target.textContent = text || 'Klikni a doplň obsah';
+      renderRichText(target, text || 'Klikni a doplň obsah', block.html, { inline: true, links: false });
     }
   }
   for (const [file, url] of localImages) {

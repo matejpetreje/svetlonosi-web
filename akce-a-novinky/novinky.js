@@ -1,3 +1,4 @@
+import { renderRichText } from '/js/clanky-rich-text.js?v=1';
 import { articleLayout, withStandaloneMediaText } from '/js/clanky-layout.js?v=2';
 import { downloadAttachment, editorialClient, fields, loadPosts, postFromRow, pragueToday } from '/js/clanky-data.js?v=2';
 
@@ -462,10 +463,16 @@ function powerpointViewer(title, mediaPath, slides) {
 function contentBlock(block) {
   if (block.pendingPresentation) return element('p', block.pendingPresentation + ' · náhled snímků vznikne při uložení.', 'news-empty');
   switch (block.type) {
-    case 'heading':
-      return element('h2', block.text);
-    case 'text':
-      return element('p', block.text, 'news-text');
+    case 'heading': {
+      const heading = element('h2');
+      renderRichText(heading, block.text, block.html, { inline: true });
+      return heading;
+    }
+    case 'text': {
+      const text = element('div', '', 'news-text news-rich-text');
+      renderRichText(text, block.text, block.html);
+      return text;
+    }
     case 'image': {
       const image = postImage(block);
       if (!image) return null;
@@ -507,7 +514,9 @@ function renderDetail(source) {
   const article = element('article');
   article.append(element('h1', post.title), postMeta(post));
   const intro = element('div', '', 'news-detail-intro');
-  intro.append(element('p', post.summary, 'news-detail-summary'));
+  const summary = element('div', '', 'news-detail-summary news-text news-rich-text');
+  renderRichText(summary, post.summary, post.summaryHtml);
+  intro.append(summary);
   if (post.event) {
     const info = element('p', '', 'news-detail-event');
     info.append(dateTime(post.event.startDate, eventDateLabel(post.event)));
